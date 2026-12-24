@@ -1,11 +1,6 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.0.0';
-  document.querySelectorAll('[data-app-version]').forEach(el => {
-    el.textContent = `v${APP_VERSION}`;
-  });
-
   // --- Utilities ---
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const uid = () => Math.random().toString(36).slice(2, 10);
@@ -159,6 +154,7 @@
   let historyIndex = -1;
   let historyLock = false;
   let autosave = true;
+  let autoUpdate = true;
   let autosaveTimer = null;
   let lastAutosaveAt = 0;
   let savedSections = null;
@@ -284,6 +280,7 @@
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({
         autosave,
+        autoUpdate,
         darkMode: state.darkMode,
         bgBrightness: state.bgBrightness,
         zoom: state.zoom,
@@ -301,6 +298,7 @@
       if (!raw) return;
       const s = JSON.parse(raw);
       if (typeof s.autosave === 'boolean') autosave = s.autosave;
+      if (typeof s.autoUpdate === 'boolean') autoUpdate = s.autoUpdate;
       if (typeof s.darkMode === 'boolean') state.darkMode = s.darkMode; else state.darkMode = true;
       if (typeof s.zoom === 'number') state.zoom = clamp(s.zoom, 0.5, 2);
       if (typeof s.snap === 'boolean') state.snap = s.snap;
@@ -2482,8 +2480,10 @@
     setById('fps', state.fps);
     setById('settings-fps', state.fps);
     textById('settings-fps-value', state.fps);
-    checkById('settings-dark-mode', state.darkMode);
     checkById('settings-autosave', autosave);
+    checkById('settings-auto-update', autoUpdate);
+    document.getElementById('btn-tone-light')?.classList.toggle('active', !state.darkMode);
+    document.getElementById('btn-tone-dark')?.classList.toggle('active', state.darkMode);
     checkById('settings-onion', state.onion);
     checkById('settings-grid', state.showGrid);
     checkById('settings-ground', state.showGround);
@@ -2555,6 +2555,132 @@
   // --- Dark mode / zoom ---
   function applyDarkMode() {
     document.body.classList.toggle('light-ui', !state.darkMode);
+    document.getElementById('btn-tone-light')?.classList.toggle('active', !state.darkMode);
+    document.getElementById('btn-tone-dark')?.classList.toggle('active', state.darkMode);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = state.darkMode ? '#111a2e' : '#e8edf7';
+  }
+
+  function setTone(dark) {
+    state.darkMode = !!dark;
+    const old = document.getElementById('dark-mode');
+    if (old) old.checked = state.darkMode;
+    applyDarkMode();
+    syncSettingsUI();
+    draw();
+    saveSettings();
+    setStatus(state.darkMode ? 'Dark tone' : 'Light tone');
+  }
+
+  // --- Install & Update (PWA) ---
+  let deferredInstallPrompt = null;
+  let swRegistration = null;
+  let reloadingForUpdate = false;
+
+  function isStandalone() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  }
+
+  function refreshInstallButtons() {
+    const show = !isStandalone();
+    ['btn-install', 'btn-install-settings'].forEach(id => {
+      const b = document.getElementById(id);
+      if (b) b.classList.toggle('hidden', !show);
+    });
+  }
+
+  function setUpdateStatus(msg) {
+    textById('update-status', msg);
+    if (msg) setStatus(msg);
+  }
+
+  function skipWaitingAndReload(reg) {
+    if (reloadingForUpdate) return;
+    reloadingForUpdate = true;
+    const worker = reg.waiting || (reg.installing && reg.state === 'installed' ? reg.installing : null);
+    if (worker) worker.postMessage({ type: 'SKIP_WAITING' });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      window.location.reload();
+    }, { once: true });
+    if (!worker) { reloadingForUpdate = false; }
+  }
+
+  async function updateApp(manual) {
+    if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) {
+      if (manual) setUpdateStatus('Open the live URL to update to the newest version');
+      return;
+    }
+    try {
+      setUpdateStatus('Checking for updates...');
+      const reg = swRegistration || await navigator.serviceWorker.getRegistration();
+      if (!reg) {
+        if (manual) setUpdateStatus('App is up to date');
+        return;
+      }
+      await reg.update();
+      if (manual) {
+        const cacheNames = await caches.keys();
+        await Promise.all(cacheNames.map(k => caches.delete(k)));
+      }
+      if (reg.waiting) {
+        setUpdateStatus('New version found — updating...');
+        skipWaitingAndReload(reg);
+        return;
+      }
+      setUpdateStatus(manual ? 'App / website is up to date ✓' : '');
+      if (manual) {
+        const res = await fetch(location.href.split('?')[0], { cache: 'no-store' });
+        if (res.ok) window.location.reload();
+      }
+    } catch (e) {
+      setUpdateStatus(manual ? 'Update check failed — please reconnect' : '');
+    }
+  }
+
+  function initPWA() {
+    refreshInstallButtons();
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      refreshInstallButtons();
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      refreshInstallButtons();
+      setUpdateStatus('FlipJoint installed ✓');
+    });
+    const installHandler = async () => {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        if (choice.outcome === 'accepted') setUpdateStatus('Installing FlipJoint...');
+        refreshInstallButtons();
+      } else if (isStandalone()) {
+        setUpdateStatus('FlipJoint is already installed ✓');
+      } else {
+        setUpdateStatus('To install: Chrome menu ⋮ → Install app, or Share → Add to Home Screen');
+      }
+    };
+    document.getElementById('btn-install')?.addEventListener('click', installHandler);
+    document.getElementById('btn-install-settings')?.addEventListener('click', installHandler);
+    document.getElementById('btn-update')?.addEventListener('click', () => updateApp(true));
+
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js').then(reg => {
+        swRegistration = reg;
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller && autoUpdate) {
+              setUpdateStatus('Updating FlipJoint...');
+              skipWaitingAndReload(reg);
+            }
+          });
+        });
+      }).catch(() => {});
+    }
   }
   function applyZoom() {
     const z = clamp(state.zoom, 0.5, 2);
@@ -2849,14 +2975,16 @@
       closeSettings();
       document.getElementById('welcome')?.classList.remove('hidden');
     });
-    document.getElementById('settings-dark-mode').addEventListener('change', (e) => {
-      state.darkMode = e.target.checked;
-      document.getElementById('dark-mode').checked = state.darkMode;
-      applyDarkMode(); draw(); saveSettings();
-    });
+    document.getElementById('btn-tone-light').addEventListener('click', () => setTone(false));
+    document.getElementById('btn-tone-dark').addEventListener('click', () => setTone(true));
     document.getElementById('settings-autosave').addEventListener('change', (e) => {
       autosave = e.target.checked;
       updateAutosaveButton(); saveSettings();
+    });
+    document.getElementById('settings-auto-update').addEventListener('change', (e) => {
+      autoUpdate = e.target.checked;
+      saveSettings();
+      setStatus(autoUpdate ? 'Auto-update enabled' : 'Auto-update disabled');
     });
     document.getElementById('settings-onion').addEventListener('change', (e) => {
       state.onion = e.target.checked;
@@ -3114,4 +3242,6 @@
   applyDarkMode();
   applyZoom();
   updateFrameChrome();
+  initPWA();
+  if (autoUpdate) updateApp(false);
 })();

@@ -53,13 +53,6 @@ body {
 .brand-words { display: flex; flex-direction: column; gap: 1px; }
 .logo-word { height: 26px; width: auto; display: block; }
 .brand-sub { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.16em; color: var(--muted); }
-.app-version {
-  display: inline-block; margin-left: 5px; padding: 1px 5px;
-  font-size: 9px; font-weight: 700; letter-spacing: 0.04em; text-transform: none;
-  color: #a9c0ff; background: rgba(127, 157, 255, 0.14);
-  border: 1px solid rgba(127, 157, 255, 0.32); border-radius: 5px;
-}
-body.light-ui .app-version { color: #3f5fc4; }
 body.light-ui .logo-mark, body.light-ui .logo-word { filter: brightness(0); }
 .top-actions { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
 .top-sep { width: 1px; height: 24px; background: var(--border); margin: 0 4px; }
@@ -292,14 +285,40 @@ body.stage-maximized canvas#stage {
 .settings-head h2 { margin: 0; font-size: 16px; font-weight: 800; }
 .settings-body .field { margin-bottom: 12px; }
 .settings-body .btn-block { margin-top: 6px; }
-.welcome-version {
-  margin: 18px 0 0; font-size: 11px; font-weight: 600;
-  letter-spacing: 0.08em; color: #7f94bd;
+body.light-ui .welcome {
+  background: radial-gradient(circle at 50% 38%, #ffffff 0%, #e8edf7 58%, #d7e1f3 100%);
 }
-.settings-version {
-  margin: 14px 0 0; text-align: center; font-size: 10px;
-  letter-spacing: 0.06em; color: var(--muted);
+body.light-ui .welcome-sub { color: #5a6b90; }
+body.light-ui .welcome-mark, body.light-ui .welcome-word { filter: brightness(0); }
+body.light-ui .settings-float {
+  background: rgba(255, 255, 255, 0.9); color: #16213c; border-color: #cbd6ee;
 }
+.install-btn {
+  appearance: none; cursor: pointer;
+  margin-top: 16px; padding: 10px 22px; border-radius: 999px;
+  background: rgba(37, 51, 88, 0.85); color: #e8eefc;
+  border: 1px solid #3d5180; font-size: 12px; font-weight: 700;
+  transition: background 0.12s, border-color 0.12s;
+}
+.install-btn:hover { background: #2c3e70; border-color: #7f9dff; }
+.settings-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.settings-actions .install-btn { margin-top: 0; border-radius: 8px; }
+.settings-actions .btn-block { width: 100%; }
+.settings-note { margin: 10px 0 0; font-size: 11px; color: var(--muted); text-align: center; min-height: 0; }
+.tone-switch {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 4px;
+}
+.tone-btn {
+  appearance: none; cursor: pointer; border: 1px solid transparent;
+  background: transparent; color: var(--muted); border-radius: 7px;
+  padding: 8px 6px; font-size: 12px; font-weight: 700;
+}
+.tone-btn.active {
+  background: linear-gradient(135deg, #7f9dff, #4f6ef7); color: #fff;
+  border-color: #9bb3ff; box-shadow: 0 4px 14px rgba(79, 110, 247, 0.3);
+}
+body.light-ui .tone-btn.active { background: var(--blue); }
 .canvas-wrap {
   flex: 1; min-width: 0; min-height: 0;
   display: flex; align-items: center; justify-content: center;
