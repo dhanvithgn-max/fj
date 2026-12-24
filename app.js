@@ -1,6 +1,11 @@
 (() => {
   'use strict';
 
+  const APP_VERSION = '1.0.0';
+  document.querySelectorAll('[data-app-version]').forEach(el => {
+    el.textContent = `v${APP_VERSION}`;
+  });
+
   // --- Utilities ---
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const uid = () => Math.random().toString(36).slice(2, 10);
