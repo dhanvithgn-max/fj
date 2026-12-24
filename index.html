@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FlipJoint — Stick Studio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Welcome screen -->
+  <div class="welcome" id="welcome">
+    <button id="btn-welcome-settings" class="settings-float" title="Settings" aria-label="Settings">⚙</button>
+    <div class="welcome-card">
+      <img class="welcome-mark" src="logo-mark.png" alt="FlipJoint logo">
+      <img class="welcome-word" src="logo-word.png" alt="FLIPJOINT — Make It Move">
+      <p class="welcome-sub">Stick Studio</p>
+      <button id="btn-start" class="start-btn">Start Animating <span>▶</span></button>
+    </div>
+  </div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand" title="FlipJoint — Make It Move">
+        <img class="logo-mark" src="logo-mark.png" alt="FlipJoint logo">
+        <div class="brand-words">
+          <img class="logo-word" src="logo-word.png" alt="FLIPJOINT — Make It Move">
+          <span class="brand-sub">Stick Studio</span>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btn-new" class="btn">New</button>
+        <button id="btn-save" class="btn">Save</button>
+        <label class="btn file-btn">Projects<input type="file" id="file-load" accept=".json" hidden></label>
+        <button id="btn-export-png" class="btn">PNG Frames</button>
+        <button id="btn-export-video" class="btn btn-primary">Export</button>
+        <span class="top-sep"></span>
+        <button id="btn-zoom-out" class="btn btn-icon" title="Zoom out">−</button>
+        <span id="zoom-label" class="zoom-label">100%</span>
+        <button id="btn-zoom-in" class="btn btn-icon" title="Zoom in">+</button>
+        <button id="btn-zoom-reset" class="btn btn-small" title="Reset zoom">Reset</button>
+        <button id="btn-help" class="btn btn-icon" title="Shortcuts (?)">?</button>
+        <button id="btn-settings" class="btn btn-icon settings-gear" title="Settings" aria-label="Settings">⚙</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="panel left-panel">
+        <div class="rack-head">
+          <span>Tools</span>
+          <span class="rack-sub">left rack</span>
+        </div>
+        <div class="panel-scroll">
+
+          <div class="coach hidden" id="coach">
+            <span>Drag a <b class="blue-word">blue dot</b> to bend a limb. Drag the <b class="orange-word">orange dot</b> to move the whole figure.</span>
+            <button id="btn-coach-close" class="coach-close" title="Dismiss">✕</button>
+          </div>
+
+          <div class="rack">
+            <button id="btn-play" class="tool-btn accent"><span class="tool-ico">▶</span>Play</button>
+            <button id="btn-add-frame" class="tool-btn"><span class="tool-ico">＋</span>Frame</button>
+            <button id="btn-duplicate-frame" class="tool-btn"><span class="tool-ico">⧉</span>Dup Frame</button>
+            <button id="btn-delete-frame" class="tool-btn danger"><span class="tool-ico">✕</span>Del Frame</button>
+            <button id="btn-first" class="tool-btn"><span class="tool-ico">⏮</span>First</button>
+            <button id="btn-last" class="tool-btn"><span class="tool-ico">⏭</span>Last</button>
+
+            <button id="btn-undo" class="tool-btn"><span class="tool-ico">↶</span>Undo</button>
+            <button id="btn-redo" class="tool-btn"><span class="tool-ico">↷</span>Redo</button>
+            <button id="btn-copy-pose" class="tool-btn"><span class="tool-ico">⎘</span>Copy Pose</button>
+            <button id="btn-paste-pose" class="tool-btn"><span class="tool-ico">⎙</span>Paste Pose</button>
+            <button id="btn-flip-pose" class="tool-btn"><span class="tool-ico">⇄</span>Flip Pose</button>
+            <button id="btn-reset-pose" class="tool-btn"><span class="tool-ico">⟲</span>Reset Pose</button>
+
+            <button id="btn-maximize" class="tool-btn accent"><span class="tool-ico">＋</span>Maximize</button>
+            <button id="btn-minimize" class="tool-btn accent"><span class="tool-ico">−</span>Minimize</button>
+            <button id="btn-center-figure" class="tool-btn"><span class="tool-ico">◎</span>Center</button>
+            <button id="btn-snap" class="tool-btn"><span class="tool-ico">⌗</span>Snap</button>
+            <button id="btn-bring-front" class="tool-btn"><span class="tool-ico">⇡</span>Fig Front</button>
+            <button id="btn-send-back" class="tool-btn"><span class="tool-ico">⇣</span>Fig Back</button>
+
+            <button id="btn-add-figure" class="tool-btn"><span class="tool-ico">☺</span>+ Figure</button>
+            <button id="btn-delete-figure" class="tool-btn danger"><span class="tool-ico">☠</span>Del Figure</button>
+            <button id="btn-rename-figure" class="tool-btn"><span class="tool-ico">✎</span>Rename</button>
+            <button id="btn-autosave-toggle" class="tool-btn"><span class="tool-ico">◍</span>Autosave</button>
+            <button id="btn-clear-frame" class="tool-btn"><span class="tool-ico">⌫</span>Clear Pose</button>
+            <button id="btn-onion" class="tool-btn"><span class="tool-ico">◌</span>Onion: On</button>
+
+            <button id="btn-draw-menu" class="tool-btn accent"><span class="tool-ico">✎</span>Draw</button>
+            <button id="btn-tween" class="tool-btn"><span class="tool-ico">⇢</span>In-between</button>
+            <button id="btn-hold" class="tool-btn"><span class="tool-ico">⧗</span>Hold Frames</button>
+            <button id="btn-reverse" class="tool-btn"><span class="tool-ico">⇆</span>Reverse</button>
+            <button id="btn-pingpong" class="tool-btn"><span class="tool-ico">↩</span>Ping-pong</button>
+            <button id="btn-rot-left" class="tool-btn"><span class="tool-ico">↺</span>Rotate −</button>
+            <button id="btn-rot-right" class="tool-btn"><span class="tool-ico">↻</span>Rotate +</button>
+          </div>
+
+          <div class="draw-palette hidden" id="draw-palette">
+            <div class="draw-palette-head">
+              <span>Draw tool</span>
+              <button id="btn-draw-none" class="draw-exit" title="Exit draw mode">✕ Move/Pose</button>
+            </div>
+            <div class="draw-options">
+              <button class="draw-opt" data-draw="freehand"><span>✎</span>Freehand</button>
+              <button class="draw-opt" data-draw="circle"><span>○</span>Circle</button>
+              <button class="draw-opt" data-draw="square"><span>□</span>Square</button>
+              <button class="draw-opt" data-draw="rectangle"><span>▭</span>Rectangle</button>
+              <button class="draw-opt" data-draw="triangle"><span>△</span>Triangle</button>
+              <button class="draw-opt" data-draw="text"><span>T</span>Text</button>
+            </div>
+            <div class="draw-text-row hidden" id="draw-text-row">
+              <input type="text" id="draw-text" class="modal-input" value="Hello" placeholder="Type your text..." maxlength="60">
+            </div>
+            <div class="draw-colors">
+              <input type="color" id="draw-color" value="#1f2937" title="Draw color">
+              <input type="range" id="draw-thickness" min="2" max="12" value="4" title="Draw thickness">
+              <span class="draw-hint" id="draw-hint">Pick a tool, then drag on the canvas</span>
+            </div>
+          </div>
+
+          <section class="panel-section open" data-section="adjust">
+            <h2 class="section-toggle">Adjust</h2>
+            <div class="section-body">
+              <label class="field">
+                <span>FPS: <strong id="fps-value">12</strong></span>
+                <input type="range" id="fps" min="1" max="30" value="12">
+              </label>
+              <label class="field">
+                <span>Bend: <strong id="bend-value">0</strong></span>
+                <input type="range" id="figure-bend" min="-80" max="80" value="0">
+              </label>
+              <label class="field">
+                <span>Figure scale: <strong id="scale-value">100</strong>%</span>
+                <input type="range" id="figure-scale" min="40" max="220" value="100">
+              </label>
+              <label class="field">
+                <span>Shape size: <strong id="prop-size-value">60</strong></span>
+                <input type="range" id="prop-size" min="10" max="260" value="60">
+              </label>
+              <label class="field">
+                <span>Shape rotation: <strong id="prop-rot-value">0</strong>°</span>
+                <input type="range" id="prop-rotation" min="-180" max="180" value="0">
+              </label>
+            </div>
+          </section>
+
+          <section class="panel-section open" data-section="style">
+            <h2 class="section-toggle">Style</h2>
+            <div class="section-body">
+              <label class="field">
+                <span>Selected figure</span>
+                <div id="selected-figure-name" class="value">Figure 1</div>
+              </label>
+              <label class="field">
+                <span>Figure color / thickness: <strong id="thickness-value">4</strong></span>
+                <div class="inline-field"><input type="color" id="figure-color" value="#1f2937"><input type="range" id="figure-thickness" min="2" max="12" value="4"></div>
+              </label>
+              <label class="field">
+                <span>Selected shape</span>
+                <div id="selected-prop-name" class="value">None</div>
+              </label>
+              <label class="field">
+                <span>Shape fill / outline</span>
+                <div class="inline-field"><input type="color" id="prop-fill" value="#ef4444"><input type="color" id="prop-stroke" value="#1f2937"></div>
+              </label>
+              <div class="btn-grid">
+                <button id="btn-prop-smaller" class="btn btn-small">− Smaller</button>
+                <button id="btn-prop-bigger" class="btn btn-small">+ Bigger</button>
+                <button id="btn-duplicate-prop" class="btn btn-small">Duplicate</button>
+                <button id="btn-delete-prop" class="btn btn-small btn-danger">Delete Shape</button>
+                <button id="btn-prop-front" class="btn btn-small">Bring Front</button>
+                <button id="btn-prop-back" class="btn btn-small">Send Back</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel-section open" data-section="moves">
+            <h2 class="section-toggle">Move presets</h2>
+            <div class="section-body">
+              <div class="inline-field">
+                <select id="preset-kind" class="select-field">
+                  <option value="walk">Walk cycle</option>
+                  <option value="run">Run cycle</option>
+                  <option value="wave">Wave</option>
+                  <option value="jump">Jump</option>
+                </select>
+                <button id="btn-preset" class="btn btn-small">Apply</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel-section open" data-section="scene">
+            <h2 class="section-toggle">Scene</h2>
+            <div class="section-body">
+              <label class="field">
+                <span>Stage color</span>
+                <input type="color" id="bg-color" value="#ffffff">
+              </label>
+              <label class="field">
+                <span>Brightness: <strong id="bg-brightness-value">100</strong>%</span>
+                <input type="range" id="bg-brightness" min="50" max="150" value="100">
+              </label>
+              <label class="field">
+                <span>Background image</span>
+                <input type="file" id="bg-image" accept="image/*" class="file-input">
+              </label>
+              <button id="btn-clear-bg-image" class="btn btn-small btn-block">Clear Image</button>
+              <div class="check-grid">
+                <label class="field checkbox-field"><input type="checkbox" id="onion-skin" checked><span>Onion</span></label>
+                <label class="field checkbox-field"><input type="checkbox" id="loop" checked><span>Loop</span></label>
+                <label class="field checkbox-field"><input type="checkbox" id="show-ground" checked><span>Ground</span></label>
+                <label class="field checkbox-field"><input type="checkbox" id="show-grid"><span>Grid</span></label>
+                <label class="field checkbox-field"><input type="checkbox" id="dark-mode" checked><span>Dark UI</span></label>
+              </div>
+              <label class="field">
+                <span>Onion opacity: <strong id="onion-opacity-value">18</strong>%</span>
+                <input type="range" id="onion-opacity" min="5" max="60" value="18">
+              </label>
+            </div>
+          </section>
+
+          <section class="panel-section open" data-section="objects">
+            <h2 class="section-toggle">Figures &amp; shapes</h2>
+            <div class="section-body">
+              <ul id="figure-list" class="figure-list"></ul>
+              <ul id="prop-list" class="figure-list" style="margin-top:8px;"></ul>
+            </div>
+          </section>
+
+          <p class="muted small-note" id="autosave-status">Autosave ready.</p>
+        </div>
+      </aside>
+
+      <main class="stage-area" id="stage-area">
+        <div class="stage-controls">
+          <button id="btn-stage-maximize" class="stage-btn" title="Maximize stage for presenting (M)">⛶ Maximize</button>
+          <button id="btn-stage-minimize" class="stage-btn hidden" title="Minimize stage (M / Esc)">⤡ Minimize</button>
+        </div>
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="stage" width="960" height="600"></canvas>
+        </div>
+        <div class="present-bar hidden" id="present-bar">
+          <button id="btn-present-prev" class="stage-btn" title="Previous frame">◀</button>
+          <button id="btn-present-play" class="stage-btn stage-btn-primary" title="Play/Pause">▶</button>
+          <button id="btn-present-next" class="stage-btn" title="Next frame">▶</button>
+          <span id="present-frame" class="present-meta">Frame 1 / 1</span>
+        </div>
+      </main>
+    </div>
+
+    <footer class="bottombar">
+      <div class="hint-row">
+        <span class="hint-text">Drag a <b class="blue-word">blue dot</b> to bend a limb. Drag the <b class="orange-word">orange dot</b> to move the whole figure.</span>
+        <span class="stage-hint" id="status-text">Ready</span>
+      </div>
+      <div class="bottom-controls">
+        <div class="playback-buttons">
+          <button id="btn-prev" class="btn icon-btn" title="Previous frame">◀</button>
+          <button id="btn-play-mini" class="btn icon-btn primary-icon" title="Play/Pause">▶</button>
+          <button id="btn-next" class="btn icon-btn" title="Next frame">▶</button>
+        </div>
+        <div class="frame-indicator">Frame <span id="current-frame-num">1</span> / <span id="total-frame-num">1</span></div>
+        <div class="fps-pill"><strong id="fps-value-bottom">12</strong> fps · <span id="duration-label">0.0s</span></div>
+      </div>
+      <div class="timeline" id="timeline"></div>
+    </footer>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+
+  <div class="modal hidden" id="modal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3 id="modal-title"></h3>
+      <p id="modal-body"></p>
+      <input id="modal-input" class="modal-input hidden" type="text">
+      <select id="modal-select" class="select-field hidden"></select>
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn">Cancel</button>
+        <button id="modal-ok" class="btn btn-primary">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings (available on both welcome and animating screens) -->
+  <div class="settings-overlay hidden" id="settings-overlay" role="dialog" aria-modal="true">
+    <div class="settings-card">
+      <div class="settings-head">
+        <h2>⚙ Settings</h2>
+        <button id="btn-settings-close" class="coach-close" title="Close">✕</button>
+      </div>
+      <div class="settings-body">
+        <label class="field">
+          <span>Background brightness: <strong id="settings-brightness-value">100</strong>%</span>
+          <input type="range" id="settings-brightness" min="50" max="150" value="100">
+        </label>
+        <label class="field">
+          <span>Stage color</span>
+          <input type="color" id="settings-bg-color" value="#ffffff">
+        </label>
+        <label class="field">
+          <span>FPS: <strong id="settings-fps-value">12</strong></span>
+          <input type="range" id="settings-fps" min="1" max="30" value="12">
+        </label>
+        <div class="check-grid">
+          <label class="field checkbox-field"><input type="checkbox" id="settings-dark-mode" checked><span>Dark UI</span></label>
+          <label class="field checkbox-field"><input type="checkbox" id="settings-autosave" checked><span>Autosave</span></label>
+          <label class="field checkbox-field"><input type="checkbox" id="settings-onion" checked><span>Onion skin</span></label>
+          <label class="field checkbox-field"><input type="checkbox" id="settings-grid"><span>Grid</span></label>
+          <label class="field checkbox-field"><input type="checkbox" id="settings-ground" checked><span>Ground</span></label>
+          <label class="field checkbox-field"><input type="checkbox" id="settings-snap"><span>Snap</span></label>
+        </div>
+        <button id="btn-welcome-again" class="btn btn-small btn-block">Show Welcome Page</button>
+      </div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
