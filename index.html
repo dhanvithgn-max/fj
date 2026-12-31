@@ -66,29 +66,6 @@
             <button id="btn-coach-close" class="coach-close" title="Dismiss">✕</button>
           </div>
 
-          <div class="agent-panel hidden" id="agent-panel">
-            <div class="draw-palette-head">
-              <span>✦ AI Agent</span>
-              <button id="btn-agent-close" class="draw-exit" title="Close agent">✕</button>
-            </div>
-            <p class="agent-intro">Tell me a scene or action. I'll build the frames or suggest what to animate next.</p>
-            <div class="agent-chips">
-              <button type="button" class="agent-chip" data-agent="scenario">🎬 Scenario</button>
-              <button type="button" class="agent-chip" data-agent="walk">🚶 Walk</button>
-              <button type="button" class="agent-chip" data-agent="run">🏃 Run</button>
-              <button type="button" class="agent-chip" data-agent="jump">🦘 Jump</button>
-              <button type="button" class="agent-chip" data-agent="wave">👋 Wave</button>
-              <button type="button" class="agent-chip" data-agent="fight">🥊 Fight</button>
-              <button type="button" class="agent-chip" data-agent="dance">💃 Dance</button>
-            </div>
-            <div class="agent-input-row">
-              <textarea id="agent-input" class="agent-input" rows="3" placeholder="e.g. a hero sees a cliff, backs up, runs and jumps across..."></textarea>
-              <button id="btn-agent-send" class="btn btn-primary agent-send">Make it move</button>
-            </div>
-            <div class="agent-log" id="agent-log" aria-live="polite"></div>
-          </div>
-
-
           <div class="rack">
             <button id="btn-agent" class="tool-btn accent agent-rack-top"><span class="tool-ico">✦</span>AI Agent</button>
             <button id="btn-play" class="tool-btn accent"><span class="tool-ico">▶</span>Play</button>
@@ -299,6 +276,91 @@
   </div>
 
   <div class="toasts" id="toasts"></div>
+
+  <!-- Full-screen AI Agent Studio -->
+  <div class="agent-overlay hidden" id="agent-panel" role="dialog" aria-modal="true" aria-label="AI Agent">
+    <div class="agent-shell">
+      <header class="agent-top">
+        <div class="agent-top-left">
+          <button id="btn-agent-back" type="button" class="agent-back-btn" title="Return to animation (Esc)">← Back</button>
+          <div class="agent-title-wrap">
+            <h1 class="agent-title">✦ AI Agent Studio</h1>
+            <p class="agent-subtitle">Build animations &amp; stories in one click, search every move, or chain moves together.</p>
+          </div>
+        </div>
+        <div class="agent-top-right">
+          <span class="agent-timeline-pill" id="agent-timeline-info">1 frame on timeline</span>
+          <button id="btn-agent-close" type="button" class="agent-close-btn" title="Close (Esc)" aria-label="Close AI Agent">✕</button>
+        </div>
+      </header>
+
+      <div class="agent-toolbar">
+        <div class="agent-search-wrap">
+          <span class="agent-search-ico">🔍</span>
+          <input id="agent-search" type="search" class="agent-search" placeholder="Search moves &amp; scenarios... (walk, jump, fight, soccer, chase...)" autocomplete="off">
+          <button type="button" id="btn-agent-search-clear" class="agent-search-clear hidden" title="Clear search">✕</button>
+        </div>
+        <div class="agent-tabs" role="tablist" aria-label="Agent categories">
+          <button type="button" class="agent-tab active" data-agent-tab="all">All</button>
+          <button type="button" class="agent-tab" data-agent-tab="scenarios">🎬 Scenarios</button>
+          <button type="button" class="agent-tab" data-agent-tab="moves">🏃 Moves</button>
+          <button type="button" class="agent-tab" data-agent-tab="ideas">💡 Ideas &amp; Tips</button>
+        </div>
+        <label class="agent-append-toggle" title="When checked, new animation is added after your existing frames instead of replacing them">
+          <input type="checkbox" id="agent-append-mode"> Append to timeline
+        </label>
+      </div>
+
+      <div class="agent-body">
+        <main class="agent-catalog">
+          <div class="agent-catalog-head">
+            <span id="agent-catalog-count">Loading...</span>
+            <span class="agent-catalog-hint">Tip: click <b>+ Chain</b> on moves to stack them · Press <b>Enter</b> in search to ask in your own words</span>
+          </div>
+          <div class="agent-grid" id="agent-grid"></div>
+          <div class="agent-empty hidden" id="agent-empty">
+            <p>No cards match “<span id="agent-empty-q"></span>” — ask the Agent directly instead:</p>
+            <button type="button" class="btn btn-primary" id="btn-agent-ask-query">✦ Make “<span id="agent-empty-q2"></span>”</button>
+          </div>
+        </main>
+
+        <aside class="agent-side">
+          <section class="agent-box agent-chain-box">
+            <div class="agent-box-head">
+              <h2>🔗 Build a Chain <span class="agent-badge" id="agent-chain-count">0</span></h2>
+              <button type="button" id="btn-agent-chain-clear" class="agent-link-btn">Clear</button>
+            </div>
+            <p class="agent-box-sub">Click <b>+ Chain</b> on move cards to stack them. Click a chip below to remove it.</p>
+            <div class="agent-chain-list" id="agent-chain-list"></div>
+            <button type="button" id="btn-agent-build-chain" class="btn btn-primary agent-build-chain" disabled>Build Chain</button>
+          </section>
+
+          <section class="agent-box agent-chat-box">
+            <div class="agent-box-head">
+              <h2>💬 Ask in your own words</h2>
+            </div>
+            <div class="agent-chips" id="agent-chips">
+              <button type="button" class="agent-chip" data-agent="scenario">🎲 Surprise scenario</button>
+              <button type="button" class="agent-chip" data-agent="demo" data-prompt="walk then jump then wave">🚶 Walk → Jump → Wave</button>
+              <button type="button" class="agent-chip" data-agent="scene" data-prompt="fight scene">🥊 Fight scene</button>
+              <button type="button" class="agent-chip" data-agent="tips" data-prompt="suggest next steps">💡 Suggest next steps</button>
+            </div>
+            <div class="agent-log" id="agent-log" aria-live="polite"></div>
+            <div class="agent-prompt-area">
+              <textarea id="agent-input" class="agent-input" rows="2" placeholder="Type anything... e.g. 'run then jump then celebrate' or 'soccer goal'"></textarea>
+              <button id="btn-agent-send" class="btn btn-primary agent-send" type="button">✦ Make it move</button>
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      <footer class="agent-footer">
+        <label class="agent-stay-label"><input type="checkbox" id="agent-stay-open"> Keep Agent open after building</label>
+        <span class="agent-footer-hint">Press <kbd>Esc</kbd> or <kbd>A</kbd> anytime to go back to your stage</span>
+        <button type="button" class="agent-back-bottom" id="btn-agent-back-bottom">← Back to Animation</button>
+      </footer>
+    </div>
+  </div>
 
   <div class="modal hidden" id="modal" role="dialog" aria-modal="true">
     <div class="modal-card">

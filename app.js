@@ -2320,8 +2320,8 @@
     'N — new frame    T — in-between    H — hold',
     'C V F — copy, paste, or flip the pose',
     'E — open the Draw tool',
-    'A — open the AI Agent',
-    'Escape — exit Draw mode',
+    'A — open or close the full-screen AI Agent Studio',
+    'Escape — go Back from AI Agent, or exit Draw mode',
     'Delete — delete the selected shape',
     '[ ] — resize the shape',
     'Ctrl/Cmd+Z — undo    Ctrl/Cmd+Shift+Z — redo',
@@ -3693,8 +3693,11 @@
         btn.className = 'agent-act-btn';
         btn.textContent = b.label;
         btn.addEventListener('click', () => {
-          if (b.prompt) runAgentPrompt(b.prompt);
-          else if (b.run) b.run();
+          if (b.prompt) runAgentPromptAndMaybeClose(b.prompt);
+          else if (b.run) {
+            closeAgentPanel();
+            setTimeout(() => b.run(), 80);
+          }
         });
         row.appendChild(btn);
       });
@@ -3705,49 +3708,321 @@
     log.scrollTop = log.scrollHeight;
   }
 
+  const AGENT_MOVE_META = {
+    walk: { ico: '🚶', desc: 'Smooth walking cycle with natural arm swing and leg bend.' },
+    run: { ico: '🏃', desc: 'Fast sprint with forward lean, pumping arms, and high knees.' },
+    jump: { ico: '🦘', desc: 'Crouch down, launch into the air, tuck legs, and land softly.' },
+    wave: { ico: '👋', desc: 'Friendly raised-hand wave with a gentle head tilt.' },
+    punch: { ico: '🥊', desc: 'Boxing guard, sharp jab-cross combo, and guard recovery.' },
+    kick: { ico: '🦵', desc: 'High martial-arts kick with balance and follow-through.' },
+    fight: { ico: '🥋', desc: 'Mixed combat sequence of strikes, blocks, and kicks.' },
+    dance: { ico: '💃', desc: 'Groovy side-to-side dance with big energetic arm moves.' },
+    celebrate: { ico: '🎉', desc: 'Jumping cheer with arms thrown up in victory.' },
+    clap: { ico: '👏', desc: 'Rhythmic clapping cycle — great for looping applause.' },
+    sit: { ico: '🪑', desc: 'Lower into a sitting position and hold to rest.' },
+    bow: { ico: '🙇', desc: 'Deep respectful bow, hold for a beat, and rise back up.' },
+    fall: { ico: '💫', desc: 'Lose balance, tumble backward, and lie flat on the ground.' },
+    point: { ico: '👉', desc: 'Raise an arm and point ahead to draw attention.' },
+    stretch: { ico: '🤸', desc: 'Side-to-side warm-up stretch with arms overhead.' },
+  };
+  const AGENT_SCENARIO_ICONS = {
+    cliff: '🧗', chase: '🏃', duel: '🥋', soccer: '⚽',
+    rescue: '🦸', party: '🎉', sneak: '🕵️', training: '💪',
+  };
+  const AGENT_IDEAS = [
+    { ico: '🎲', title: 'Surprise Me With a Story', prompt: 'give me a scenario', desc: 'Picks a fresh scenario from 8 story themes and builds the full timeline with captions.' },
+    { ico: '🚶', title: 'Walk → Jump → Wave', prompt: 'walk then jump then wave', desc: 'A ready-made mini scene: stroll in, leap high into the air, and greet the audience.' },
+    { ico: '⚔️', title: 'Epic Fight + Victory', prompt: 'fight then celebrate', desc: 'Throw strikes and kicks, then throw both arms up in a victory cheer.' },
+    { ico: '💫', title: 'Slapstick Comedy', prompt: 'bow then fall then stretch', desc: 'A funny chain: take a bow, faint flat on the floor, then stretch back to life.' },
+    { ico: '🔁', title: 'Append a Dance', prompt: 'dance append', desc: 'Adds a dance groove AFTER your current frames so your story continues.' },
+    { ico: '💡', title: 'Tips for My Animation', prompt: 'suggest next steps', desc: 'Checks your frame count, figure count, and props, then suggests what to do next.' },
+    { ico: '🏃', title: 'Two-Person Chase', prompt: 'chase scene', desc: 'Builds a full pursuit scene with a runner and a chaser close behind.' },
+    { ico: '🧗', title: 'Canyon Action Scene', prompt: 'canyon leap scenario', desc: 'Places canyon platforms on stage and animates a huge leap across the gap.' },
+  ];
+
+  const agentUI = { tab: 'all', q: '', chain: [], catalogCache: null };
+
+  function getAgentCatalogItems() {
+    if (agentUI.catalogCache) return agentUI.catalogCache;
+    const items = [];
+    for (const sc of AGENT_SCENARIOS) {
+      if (!sc._meta) {
+        const b = sc.build();
+        const total = Math.max(...b.tracks.map(t => t.length), 1);
+        const props = (sc.props || sc.setup || (() => []))() || [];
+        sc._meta = { frames: total, chars: b.tracks.length, props: props.length };
+      }
+      const m = sc._meta;
+      const tags = ['~' + m.frames + ' frames'];
+      tags.push(m.chars > 1 ? m.chars + ' characters' : '1 character');
+      if (m.props > 0) tags.push('Props included');
+      items.push({
+        kind: 'scenario', key: sc.id, ico: AGENT_SCENARIO_ICONS[sc.id] || '🎬',
+        title: sc.title, desc: sc.summary, tags,
+        hay: [sc.title, sc.summary, (sc.tags || []).join(' ')].join(' ').toLowerCase(),
+      });
+    }
+    for (const [key, def] of Object.entries(AGENT_MOVES)) {
+      const meta = AGENT_MOVE_META[key] || { ico: '🎬', desc: def.label };
+      items.push({
+        kind: 'move', key, ico: meta.ico, title: def.label, desc: meta.desc,
+        tags: [key, 'Move'],
+        hay: [def.label, key, meta.desc, (def.keywords || []).join(' ')].join(' ').toLowerCase(),
+      });
+    }
+    AGENT_IDEAS.forEach((idea, i) => {
+      items.push({
+        kind: 'idea', key: 'idea-' + i, ico: idea.ico, title: idea.title, desc: idea.desc,
+        tags: ['Prompt recipe'], prompt: idea.prompt,
+        hay: [idea.title, idea.desc, idea.prompt].join(' ').toLowerCase(),
+      });
+    });
+    agentUI.catalogCache = items;
+    return items;
+  }
+
+  function getAgentAppend() {
+    return !!document.getElementById('agent-append-mode')?.checked;
+  }
+
+  function updateAgentTimelineInfo() {
+    const el = document.getElementById('agent-timeline-info');
+    if (el) el.textContent = `${state.frames.length} frame${state.frames.length === 1 ? '' : 's'} on timeline`;
+  }
+
+  function renderAgentCatalog() {
+    const grid = document.getElementById('agent-grid');
+    if (!grid) return;
+    const emptyEl = document.getElementById('agent-empty');
+    const countEl = document.getElementById('agent-catalog-count');
+    const items = getAgentCatalogItems();
+    const q = agentUI.q.trim().toLowerCase();
+    const words = q ? q.split(/\s+/).filter(Boolean) : [];
+
+    const filtered = items.filter(it => {
+      if (agentUI.tab === 'scenarios' && it.kind !== 'scenario') return false;
+      if (agentUI.tab === 'moves' && it.kind !== 'move') return false;
+      if (agentUI.tab === 'ideas' && it.kind !== 'idea') return false;
+      if (agentUI.tab === 'all' && it.kind === 'idea') return false;
+      if (words.length && !words.every(w => it.hay.includes(w))) return false;
+      return true;
+    });
+
+    grid.innerHTML = '';
+    for (const it of filtered) {
+      const card = document.createElement('div');
+      card.className = 'agent-card';
+      card.dataset.kind = it.kind;
+      card.dataset.key = it.key;
+
+      const top = document.createElement('div');
+      top.className = 'agent-card-top';
+      const ico = document.createElement('div');
+      ico.className = 'agent-card-ico';
+      ico.textContent = it.ico;
+      const titleWrap = document.createElement('div');
+      const kindEl = document.createElement('div');
+      kindEl.className = 'agent-card-kind';
+      kindEl.textContent = it.kind === 'scenario' ? 'Scenario Story' : it.kind === 'move' ? 'Single Move' : 'Prompt Recipe';
+      const titleEl = document.createElement('h3');
+      titleEl.className = 'agent-card-title';
+      titleEl.textContent = it.title;
+      titleWrap.appendChild(kindEl);
+      titleWrap.appendChild(titleEl);
+      top.appendChild(ico);
+      top.appendChild(titleWrap);
+
+      const desc = document.createElement('p');
+      desc.className = 'agent-card-desc';
+      desc.textContent = it.desc;
+
+      const tagsEl = document.createElement('div');
+      tagsEl.className = 'agent-card-tags';
+      it.tags.forEach(t => {
+        const tag = document.createElement('span');
+        tag.className = 'agent-tag';
+        tag.textContent = t;
+        tagsEl.appendChild(tag);
+      });
+
+      const actions = document.createElement('div');
+      actions.className = 'agent-card-actions';
+      if (it.kind === 'scenario') {
+        const buildBtn = document.createElement('button');
+        buildBtn.type = 'button';
+        buildBtn.className = 'agent-card-btn agent-build-scenario';
+        buildBtn.textContent = '🎬 Build Scenario';
+        buildBtn.addEventListener('click', () => {
+          const append = getAgentAppend();
+          const res = buildScenarioById(it.key, append);
+          appendAgentLog('ai', `🎬 ${res.scenario.title}\n\n${res.text}\n\nBuilt ${state.frames.length} frames ${append ? 'appended to' : 'on'} your timeline. Press Space to play, drag blue dots to refine poses, or Ctrl/Cmd+Z to undo.`);
+          updateAgentTimelineInfo();
+          agentFinishBuild(`${res.scenario.title} built (${state.frames.length} frames)`);
+        });
+        actions.appendChild(buildBtn);
+      } else if (it.kind === 'move') {
+        const chainBtn = document.createElement('button');
+        chainBtn.type = 'button';
+        chainBtn.className = 'agent-card-btn secondary agent-add-chain';
+        const chainCount = agentUI.chain.filter(k => k === it.key).length;
+        chainBtn.textContent = chainCount ? `+ Chain (${chainCount})` : '+ Chain';
+        if (chainCount) chainBtn.classList.add('has-count');
+        chainBtn.title = 'Add this move to the chain builder';
+        chainBtn.addEventListener('click', () => {
+          agentUI.chain.push(it.key);
+          renderAgentChain();
+          renderAgentCatalog();
+        });
+
+        const buildBtn = document.createElement('button');
+        buildBtn.type = 'button';
+        buildBtn.className = 'agent-card-btn agent-build-move';
+        buildBtn.textContent = '▶ Animate Now';
+        buildBtn.addEventListener('click', () => {
+          const append = getAgentAppend();
+          const n = buildSingleMoves([it.key], append);
+          if (!n) return;
+          appendAgentLog('ai', `Animated "${it.title}" — ${n} frames ${append ? 'appended to' : 'on'} your timeline.\n\nPress Space to play! Tip: use In-between (T) on fast moments.`);
+          agentFinishBuild(`${it.title} animated (${n} frames)`);
+        });
+        actions.appendChild(chainBtn);
+        actions.appendChild(buildBtn);
+      } else {
+        const runBtn = document.createElement('button');
+        runBtn.type = 'button';
+        runBtn.className = 'agent-card-btn agent-run-idea';
+        runBtn.textContent = '✦ Run This Prompt';
+        runBtn.addEventListener('click', () => runAgentPromptAndMaybeClose(it.prompt));
+        actions.appendChild(runBtn);
+      }
+
+      card.appendChild(top);
+      card.appendChild(desc);
+      card.appendChild(tagsEl);
+      card.appendChild(actions);
+      grid.appendChild(card);
+    }
+
+    if (countEl) {
+      const label = agentUI.tab === 'scenarios' ? 'scenario' : agentUI.tab === 'moves' ? 'move' : agentUI.tab === 'ideas' ? 'idea' : 'move or scenario';
+      countEl.textContent = `${filtered.length} ${label}${filtered.length === 1 ? '' : 's'}${q ? ` matching “${agentUI.q.trim()}”` : ''}`;
+    }
+    if (emptyEl) {
+      emptyEl.classList.toggle('hidden', filtered.length > 0);
+      const e1 = document.getElementById('agent-empty-q');
+      const e2 = document.getElementById('agent-empty-q2');
+      if (e1) e1.textContent = agentUI.q.trim();
+      if (e2) e2.textContent = agentUI.q.trim();
+    }
+  }
+
+  function renderAgentChain() {
+    const list = document.getElementById('agent-chain-list');
+    const countEl = document.getElementById('agent-chain-count');
+    const buildBtn = document.getElementById('btn-agent-build-chain');
+    if (!list) return;
+    list.innerHTML = '';
+    if (!agentUI.chain.length) {
+      const ph = document.createElement('div');
+      ph.className = 'agent-chain-empty';
+      ph.textContent = 'No moves yet — add Walk, then Jump, then Wave.';
+      list.appendChild(ph);
+    } else {
+      agentUI.chain.forEach((key, idx) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'agent-chain-chip';
+        chip.textContent = `${idx + 1}. ${AGENT_MOVES[key]?.label || key} ✕`;
+        chip.title = 'Click to remove this step from the chain';
+        chip.addEventListener('click', () => {
+          agentUI.chain.splice(idx, 1);
+          renderAgentChain();
+          renderAgentCatalog();
+        });
+        list.appendChild(chip);
+      });
+    }
+    if (countEl) countEl.textContent = String(agentUI.chain.length);
+    if (buildBtn) {
+      buildBtn.disabled = agentUI.chain.length === 0;
+      buildBtn.textContent = agentUI.chain.length ? `✦ Build Chain (${agentUI.chain.length} move${agentUI.chain.length === 1 ? '' : 's'})` : 'Build Chain';
+    }
+  }
+
+  function agentFinishBuild(message) {
+    updateAgentTimelineInfo();
+    if (!document.getElementById('agent-stay-open')?.checked) {
+      closeAgentPanel();
+      toast(message + ' — press Space to play');
+    } else {
+      toast(message);
+    }
+  }
+
+  function runAgentPromptAndMaybeClose(text) {
+    const built = runAgentPrompt(text);
+    updateAgentTimelineInfo();
+    if (built && !document.getElementById('agent-stay-open')?.checked) {
+      closeAgentPanel();
+      toast(`Built ${state.frames.length} frames — press Space to play`);
+    }
+  }
+
   function openAgentPanel() {
     const panel = document.getElementById('agent-panel');
     if (!panel) return;
-    exitDrawMode();
+    if (state.drawTool) exitDrawMode();
+    if (state.playing) stopPlayback();
     panel.classList.remove('hidden');
     document.getElementById('btn-agent')?.classList.add('active-toggle');
     document.getElementById('btn-agent-top')?.classList.add('active');
     if (!document.getElementById('agent-log')?.children.length) {
-      appendAgentLog('ai', `Hi! I'm your FlipJoint Agent. I can build animations from prompts and invent story scenarios — no setup needed.\n\nTry clicking a chip above, or type things like:\n• "walk then jump then celebrate"\n• "give me a scenario"\n• "fight scene" or "chase scene"\n• "soccer goal" or "canyon jump"\n• "suggest what to animate next"`);
+      appendAgentLog('ai', `Welcome to your AI Agent! Click any card to build it, press + Chain on moves to stack them, or type your own idea below.\n\nWant advice? Try "suggest next steps" or click 💡 Ideas & Tips above.`);
     }
-    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    setTimeout(() => document.getElementById('agent-input')?.focus({ preventScroll: true }), 40);
+    updateAgentTimelineInfo();
+    renderAgentCatalog();
+    renderAgentChain();
+    setTimeout(() => document.getElementById('agent-search')?.focus({ preventScroll: true }), 40);
   }
 
   function closeAgentPanel() {
-    document.getElementById('agent-panel')?.classList.add('hidden');
+    const panel = document.getElementById('agent-panel');
+    if (!panel || panel.classList.contains('hidden')) return;
+    panel.classList.add('hidden');
     document.getElementById('btn-agent')?.classList.remove('active-toggle');
     document.getElementById('btn-agent-top')?.classList.remove('active');
+    if (document.activeElement && document.activeElement !== document.body) {
+      try { document.activeElement.blur(); } catch (e) {}
+    }
+    draw();
+  }
+
+  function isAgentPanelOpen() {
+    const panel = document.getElementById('agent-panel');
+    return !!(panel && !panel.classList.contains('hidden'));
   }
 
   function toggleAgentPanel() {
-    const panel = document.getElementById('agent-panel');
-    if (!panel) return;
-    if (panel.classList.contains('hidden')) openAgentPanel();
-    else closeAgentPanel();
+    if (isAgentPanelOpen()) closeAgentPanel();
+    else openAgentPanel();
   }
 
   function runAgentPrompt(rawText) {
     const text = String(rawText || '').trim();
-    if (!text) return;
+    if (!text) return false;
     appendAgentLog('user', text);
 
     const lower = text.toLowerCase();
-    const append = /\b(append|add to (the )?timeline|continue|keep existing)\b/.test(lower);
+    const append = getAgentAppend() || /\b(append|add to (the )?timeline|continue|keep existing)\b/.test(lower);
     const cleanLower = lower.replace(/\b(append|add to timeline|continue)\b/g, '').trim();
 
     // Help
     if (/^(help|what can you do|commands|how do you work)/.test(cleanLower)) {
-      appendAgentLog('ai', 'Here is what I can do:\n\n🎬 Scenarios (story + animated timeline):\ncanyon/cliff leap, chase scene, fight duel, soccer goal, rescue, dance party, sneak/heist, training montage.\n\n🏃 Moves (type one or chain them with "then"):\nwalk, run, jump, wave, punch, kick, fight, dance, celebrate, clap, sit, bow, fall, point, stretch.\n\n💡 Other commands:\n• "give me a scenario" — random story + animation\n• "scenario about a robot" — themed if I know it, otherwise surprise\n• "suggest" — next-step tips for your current animation\n• Add "append" to attach to your current frames instead of replacing.', [
+      appendAgentLog('ai', 'Here is what I can do:\n\n🎬 Scenarios (story + animated timeline):\ncanyon/cliff leap, chase scene, fight duel, soccer goal, rescue, dance party, sneak/heist, training montage.\n\n🏃 Moves:\nwalk, run, jump, wave, punch, kick, fight, dance, celebrate, clap, sit, bow, fall, point, stretch.\n\n💡 Tips:\n• Search cards above or click + Chain to stack moves visually.\n• "give me a scenario" — random story + animation\n• "suggest" — next-step tips for your current animation\n• Check "Append to timeline" (or type "append") to keep your current frames.', [
         { label: '🎬 Surprise me', prompt: 'give me a scenario' },
         { label: '💡 Suggest next step', prompt: 'suggest what to do next' },
       ]);
-      return;
+      return false;
     }
 
     // Suggestions / ideas (pure advice)
@@ -3756,45 +4031,42 @@
         { label: '🎬 Give me a scenario', prompt: 'give me a scenario' },
         { label: '🥊 Try a fight scene', prompt: 'fight scene' },
       ]);
-      return;
+      return false;
     }
 
-    // Scenario keywords (themed or generic scenario/story request)
     const wantsScenario = /\b(scenario|story|scene|plot|storyline|idea for|give me a story|short film)\b/.test(cleanLower);
     const themeScenarioId = agentFindScenario(cleanLower);
-
-    // Find explicit move sequence (supports "walk then jump and wave")
     const moves = agentFindMoves(cleanLower);
 
     if (themeScenarioId && (!moves.length || wantsScenario || /scene|duel|soccer|heist|chase|canyon|cliff|party|training/.test(cleanLower))) {
       const res = buildScenarioById(themeScenarioId, append);
-      appendAgentLog('ai', `🎬 ${res.scenario.title}\n\n${res.text}\n\nBuilt the starter timeline for you (${state.frames.length} frames). Press Space to play, drag blue dots to refine poses, or Ctrl/Cmd+Z to undo.`, [
+      appendAgentLog('ai', `🎬 ${res.scenario.title}\n\n${res.text}\n\nBuilt ${state.frames.length} frames on your timeline. Press Space to play, drag blue dots to refine poses, or Ctrl/Cmd+Z to undo.`, [
         { label: '▶ Play preview', run: () => { if (!state.playing) startPlayback(); } },
         { label: '🎲 Another scenario', prompt: 'give me a different scenario' },
       ]);
-      return;
+      return true;
     }
 
     if (wantsScenario || !moves.length) {
-      // Check if specific theme words match a scenario even when phrased as a scenario
       const scId = themeScenarioId || randomScenarioId([]);
       const res = buildScenarioById(scId, append);
-      appendAgentLog('ai', `🎬 Scenario idea: ${res.scenario.title}\n\n${res.text}\n\nI already built the key poses on your timeline (${state.frames.length} frames, press Space to play). Want a different vibe? Type "chase", "cliff jump", "soccer", "heist", "dance party", or "training".`, [
+      appendAgentLog('ai', `🎬 Scenario idea: ${res.scenario.title}\n\n${res.text}\n\nI built ${state.frames.length} frames on your timeline (press Space to play). Try another theme: "chase", "cliff jump", "soccer", "heist", "dance party", or "training".`, [
         { label: '🏃 Chase scene', prompt: 'chase scene' },
         { label: '🧗 Cliff jump', prompt: 'canyon leap scenario' },
         { label: '⚽ Soccer goal', prompt: 'soccer goal scenario' },
         { label: '💡 Tips for this animation', prompt: 'suggest next steps' },
       ]);
-      return;
+      return true;
     }
 
     const count = buildSingleMoves(moves, append);
-    if (!count) return;
+    if (!count) return false;
     const names = moves.map(m => AGENT_MOVES[m].label).join(' → ');
     appendAgentLog('ai', `Animated "${names}" — ${count} frames ${append ? 'appended to your timeline' : 'on the stage'}.\n\nPress Space to play! Tip: select a frame and use In-between (T) to smooth any fast jump between poses.`, [
       { label: '▶ Play', run: () => { if (!state.playing) startPlayback(); } },
-      { label: '➕ Add a scenario next', prompt: 'suggest what to do next' },
+      { label: '💡 Suggest next step', prompt: 'suggest what to do next' },
     ]);
+    return true;
   }
 
 
@@ -3980,12 +4252,15 @@
     document.getElementById('btn-draw-menu').addEventListener('click', toggleDrawPalette);
     document.getElementById('btn-agent').addEventListener('click', toggleAgentPanel);
     document.getElementById('btn-agent-top')?.addEventListener('click', toggleAgentPanel);
-    document.getElementById('btn-agent-close').addEventListener('click', closeAgentPanel);
+    ['btn-agent-close', 'btn-agent-back', 'btn-agent-back-bottom'].forEach(id => {
+      document.getElementById(id)?.addEventListener('click', closeAgentPanel);
+    });
     document.getElementById('btn-agent-send').addEventListener('click', () => {
       const input = document.getElementById('agent-input');
-      if (!input) return;
-      runAgentPrompt(input.value);
+      if (!input || !input.value.trim()) return;
+      const val = input.value;
       input.value = '';
+      runAgentPromptAndMaybeClose(val);
     });
     document.getElementById('agent-input').addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
@@ -3995,10 +4270,95 @@
     });
     document.querySelectorAll('.agent-chip').forEach(chip => {
       chip.addEventListener('click', () => {
-        const kind = chip.dataset.agent;
-        runAgentPrompt(kind === 'scenario' ? 'give me a scenario' : kind);
+        const promptText = chip.dataset.prompt || (chip.dataset.agent === 'scenario' ? 'give me a scenario' : chip.dataset.agent);
+        runAgentPromptAndMaybeClose(promptText);
       });
     });
+
+    // Full-screen Agent Studio controls: search, tabs, chain
+    const searchInput = document.getElementById('agent-search');
+    searchInput?.addEventListener('input', () => {
+      agentUI.q = searchInput.value;
+      document.getElementById('btn-agent-search-clear')?.classList.toggle('hidden', !agentUI.q);
+      renderAgentCatalog();
+    });
+    searchInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const val = searchInput.value.trim();
+        if (!val) return;
+        searchInput.value = '';
+        agentUI.q = '';
+        document.getElementById('btn-agent-search-clear')?.classList.add('hidden');
+        renderAgentCatalog();
+        runAgentPromptAndMaybeClose(val);
+      }
+    });
+    document.getElementById('btn-agent-search-clear')?.addEventListener('click', () => {
+      if (searchInput) { searchInput.value = ''; searchInput.focus(); }
+      agentUI.q = '';
+      document.getElementById('btn-agent-search-clear').classList.add('hidden');
+      renderAgentCatalog();
+    });
+    document.getElementById('btn-agent-ask-query')?.addEventListener('click', () => {
+      const val = (searchInput?.value || agentUI.q || '').trim();
+      if (!val) return;
+      if (searchInput) searchInput.value = '';
+      agentUI.q = '';
+      document.getElementById('btn-agent-search-clear')?.classList.add('hidden');
+      renderAgentCatalog();
+      runAgentPromptAndMaybeClose(val);
+    });
+    document.querySelectorAll('.agent-tab').forEach(tabBtn => {
+      tabBtn.addEventListener('click', () => {
+        agentUI.tab = tabBtn.dataset.agentTab || 'all';
+        document.querySelectorAll('.agent-tab').forEach(b => b.classList.toggle('active', b === tabBtn));
+        renderAgentCatalog();
+      });
+    });
+    document.getElementById('agent-append-mode')?.addEventListener('change', () => {
+      // Keep "Append to timeline" discoverable via status
+      if (getAgentAppend()) setStatus('Agent Append mode on — new animation will be added after current frames');
+    });
+    document.getElementById('btn-agent-chain-clear')?.addEventListener('click', () => {
+      agentUI.chain = [];
+      renderAgentChain();
+      renderAgentCatalog();
+    });
+    document.getElementById('btn-agent-build-chain')?.addEventListener('click', () => {
+      if (!agentUI.chain.length) return;
+      const list = agentUI.chain.slice();
+      const append = getAgentAppend();
+      const n = buildSingleMoves(list, append);
+      if (!n) return;
+      const names = list.map(m => AGENT_MOVES[m]?.label || m).join(' → ');
+      appendAgentLog('ai', `Chain animated: ${names} — ${n} frames ${append ? 'appended to' : 'on'} your timeline.\n\nPress Space to play!`);
+      agentUI.chain = [];
+      renderAgentChain();
+      renderAgentCatalog();
+      agentFinishBuild(`Chain built (${n} frames)`);
+    });
+
+    // Keep all keyboard events inside the full-screen Agent from triggering stage shortcuts
+    document.getElementById('agent-panel')?.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+    });
+    // Capture Escape (even inside inputs) and A shortcut to close the Agent cleanly
+    window.addEventListener('keydown', (e) => {
+      if (!isAgentPanelOpen()) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAgentPanel();
+        return;
+      }
+      if ((e.key === 'a' || e.key === 'A') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.closest('input, textarea, select')) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAgentPanel();
+      }
+    }, true);
+
     document.getElementById('btn-draw-none').addEventListener('click', exitDrawMode);
     document.querySelectorAll('.draw-opt').forEach(btn => {
       btn.addEventListener('click', () => {
