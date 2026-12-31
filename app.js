@@ -2590,51 +2590,79 @@
     });
   }
 
-  function setUpdateStatus(msg) {
+  function setUpdateStatus(msg, quiet) {
     textById('update-status', msg);
-    if (msg) setStatus(msg);
+    if (msg && !quiet) setStatus(msg);
   }
 
   function skipWaitingAndReload(reg) {
     if (reloadingForUpdate) return;
     reloadingForUpdate = true;
-    const worker = reg.waiting || (reg.installing && reg.state === 'installed' ? reg.installing : null);
-    if (worker) worker.postMessage({ type: 'SKIP_WAITING' });
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
+    let done = false;
+    const reloadOnce = () => {
+      if (done) return;
+      done = true;
       window.location.reload();
-    }, { once: true });
-    if (!worker) { reloadingForUpdate = false; }
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', reloadOnce, { once: true });
+    const worker = reg.waiting || reg.installing;
+    if (worker) {
+      try { worker.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+      setTimeout(reloadOnce, 2000);
+    } else {
+      reloadOnce();
+    }
+  }
+
+  function withTimeout(promise, ms, fallback) {
+    return Promise.race([
+      Promise.resolve(promise),
+      new Promise(resolve => setTimeout(() => resolve(fallback), ms)),
+    ]);
+  }
+
+  function reloadFresh() {
+    const base = location.href.split('?')[0].split('#')[0];
+    window.location.href = base + '?v=' + Date.now();
   }
 
   async function updateApp(manual) {
     if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) {
-      if (manual) setUpdateStatus('Open the live URL to update to the newest version');
+      if (manual) {
+        setUpdateStatus('Refreshing app...');
+        reloadFresh();
+      }
       return;
     }
     try {
-      setUpdateStatus('Checking for updates...');
-      const reg = swRegistration || await navigator.serviceWorker.getRegistration();
+      if (manual) setUpdateStatus('Checking for updates...');
+      else textById('update-status', 'Checking for updates...');
+
+      const reg = swRegistration || await withTimeout(navigator.serviceWorker.getRegistration(), 3000, null);
       if (!reg) {
-        if (manual) setUpdateStatus('App is up to date');
+        textById('update-status', manual ? 'App is up to date ✓' : '');
+        setStatus(manual ? 'App is up to date ✓' : 'Ready');
+        if (manual) reloadFresh();
         return;
       }
-      await reg.update();
+      await withTimeout(reg.update(), 4500, null);
       if (manual) {
-        const cacheNames = await caches.keys();
-        await Promise.all(cacheNames.map(k => caches.delete(k)));
+        const cacheNames = await withTimeout(caches.keys(), 3000, []);
+        await Promise.all((cacheNames || []).map(k => caches.delete(k)));
       }
       if (reg.waiting) {
         setUpdateStatus('New version found — updating...');
         skipWaitingAndReload(reg);
         return;
       }
-      setUpdateStatus(manual ? 'App / website is up to date ✓' : '');
+      textById('update-status', manual ? 'App / website is up to date ✓' : '');
+      setStatus(manual ? 'Updated to latest version ✓' : 'Ready');
       if (manual) {
-        const res = await fetch(location.href.split('?')[0], { cache: 'no-store' });
-        if (res.ok) window.location.reload();
+        setTimeout(() => reloadFresh(), 250);
       }
     } catch (e) {
-      setUpdateStatus(manual ? 'Update check failed — please reconnect' : '');
+      textById('update-status', manual ? 'Update check failed — please reconnect' : '');
+      setStatus(manual ? 'Update check failed — please reconnect' : 'Ready');
     }
   }
 
