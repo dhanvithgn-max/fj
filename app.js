@@ -3711,15 +3711,18 @@
     exitDrawMode();
     panel.classList.remove('hidden');
     document.getElementById('btn-agent')?.classList.add('active-toggle');
+    document.getElementById('btn-agent-top')?.classList.add('active');
     if (!document.getElementById('agent-log')?.children.length) {
       appendAgentLog('ai', `Hi! I'm your FlipJoint Agent. I can build animations from prompts and invent story scenarios — no setup needed.\n\nTry clicking a chip above, or type things like:\n• "walk then jump then celebrate"\n• "give me a scenario"\n• "fight scene" or "chase scene"\n• "soccer goal" or "canyon jump"\n• "suggest what to animate next"`);
     }
-    setTimeout(() => document.getElementById('agent-input')?.focus(), 30);
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    setTimeout(() => document.getElementById('agent-input')?.focus({ preventScroll: true }), 40);
   }
 
   function closeAgentPanel() {
     document.getElementById('agent-panel')?.classList.add('hidden');
     document.getElementById('btn-agent')?.classList.remove('active-toggle');
+    document.getElementById('btn-agent-top')?.classList.remove('active');
   }
 
   function toggleAgentPanel() {
@@ -3976,6 +3979,7 @@
     // Draw palette
     document.getElementById('btn-draw-menu').addEventListener('click', toggleDrawPalette);
     document.getElementById('btn-agent').addEventListener('click', toggleAgentPanel);
+    document.getElementById('btn-agent-top')?.addEventListener('click', toggleAgentPanel);
     document.getElementById('btn-agent-close').addEventListener('click', closeAgentPanel);
     document.getElementById('btn-agent-send').addEventListener('click', () => {
       const input = document.getElementById('agent-input');
