@@ -95,6 +95,7 @@
             <button id="btn-onion" class="tool-btn"><span class="tool-ico">◌</span>Onion: On</button>
 
             <button id="btn-draw-menu" class="tool-btn accent"><span class="tool-ico">✎</span>Draw</button>
+            <button id="btn-agent" class="tool-btn accent"><span class="tool-ico">✦</span>AI Agent</button>
             <button id="btn-tween" class="tool-btn"><span class="tool-ico">⇢</span>In-between</button>
             <button id="btn-hold" class="tool-btn"><span class="tool-ico">⧗</span>Hold Frames</button>
             <button id="btn-reverse" class="tool-btn"><span class="tool-ico">⇆</span>Reverse</button>
@@ -124,6 +125,27 @@
               <input type="range" id="draw-thickness" min="2" max="12" value="4" title="Draw thickness">
               <span class="draw-hint" id="draw-hint">Pick a tool, then drag on the canvas</span>
             </div>
+          </div>
+          <div class="agent-panel hidden" id="agent-panel">
+            <div class="draw-palette-head">
+              <span>✦ AI Agent</span>
+              <button id="btn-agent-close" class="draw-exit" title="Close agent">✕</button>
+            </div>
+            <p class="agent-intro">Tell me a scene or action. I'll build the frames or suggest what to animate next.</p>
+            <div class="agent-chips">
+              <button type="button" class="agent-chip" data-agent="scenario">🎬 Scenario</button>
+              <button type="button" class="agent-chip" data-agent="walk">🚶 Walk</button>
+              <button type="button" class="agent-chip" data-agent="run">🏃 Run</button>
+              <button type="button" class="agent-chip" data-agent="jump">🦘 Jump</button>
+              <button type="button" class="agent-chip" data-agent="wave">👋 Wave</button>
+              <button type="button" class="agent-chip" data-agent="fight">🥊 Fight</button>
+              <button type="button" class="agent-chip" data-agent="dance">💃 Dance</button>
+            </div>
+            <div class="agent-input-row">
+              <textarea id="agent-input" class="agent-input" rows="3" placeholder="e.g. a hero sees a cliff, backs up, runs and jumps across..."></textarea>
+              <button id="btn-agent-send" class="btn btn-primary agent-send">Make it move</button>
+            </div>
+            <div class="agent-log" id="agent-log" aria-live="polite"></div>
           </div>
 
           <section class="panel-section open" data-section="adjust">

@@ -1,4 +1,4 @@
-const CACHE = 'flipjoint-shell-v2';
+const CACHE = 'flipjoint-shell-v3';
 const ASSETS = [
   './',
   './index.html',

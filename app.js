@@ -2320,6 +2320,7 @@
     'N — new frame    T — in-between    H — hold',
     'C V F — copy, paste, or flip the pose',
     'E — open the Draw tool',
+    'A — open the AI Agent',
     'Escape — exit Draw mode',
     'Delete — delete the selected shape',
     '[ ] — resize the shape',
@@ -2849,6 +2850,923 @@
 
   function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
+  // --- AI Agent (offline scenario + motion generator) ---
+  const AGENT_BASE = {
+    dx: 0, dy: 0, torso: 0, head: 0,
+    uArmL: DOWN + 0.2, lArmL: DOWN + 0.3,
+    uArmR: DOWN - 0.2, lArmR: DOWN - 0.3,
+    uLegL: DOWN + 0.12, lLegL: DOWN + 0.08,
+    uLegR: DOWN - 0.12, lLegR: DOWN - 0.05,
+  };
+
+  function smooth(t) { return t * t * (3 - 2 * t); }
+
+  function interpSpec(a, b, t) {
+    const out = {};
+    for (const k of Object.keys(AGENT_BASE)) {
+      out[k] = a[k] + (b[k] - a[k]) * t;
+    }
+    return out;
+  }
+
+  function poseFromSpec(hipX, hipY, s) {
+    const place = (p, a, len) => ({ x: p.x + Math.cos(a) * len, y: p.y + Math.sin(a) * len });
+    const j = { hip: { x: hipX, y: hipY } };
+    const torsoA = -Math.PI / 2 + s.torso;
+    j.neck = place(j.hip, torsoA, 55);
+    j.head = place(j.neck, torsoA + s.head, 28);
+    j.shoulderL = place(j.neck, Math.PI + s.torso, 28);
+    j.shoulderR = place(j.neck, s.torso, 28);
+    j.elbowL = place(j.shoulderL, s.uArmL, 38);
+    j.handL = place(j.elbowL, s.lArmL, 34);
+    j.elbowR = place(j.shoulderR, s.uArmR, 38);
+    j.handR = place(j.elbowR, s.lArmR, 34);
+    j.kneeL = place(j.hip, s.uLegL, 50);
+    j.footL = place(j.kneeL, s.lLegL, 46);
+    j.kneeR = place(j.hip, s.uLegR, 50);
+    j.footR = place(j.kneeR, s.lLegR, 46);
+    return j;
+  }
+
+  function cycleSpecs(count, fn) {
+    const list = [];
+    for (let i = 0; i < count; i++) list.push(fn((i / count) * Math.PI * 2, i));
+    return list;
+  }
+
+  const AGENT_MOVES = {
+    walk: {
+      label: 'Walk cycle', cycle: true,
+      keywords: ['walk', 'stroll', 'walking', 'march', 'step'],
+      steps: 4,
+      keys: () => cycleSpecs(8, (ph) => {
+        const s = Math.sin(ph);
+        const uL = DOWN - s * 0.48;
+        const uR = DOWN + s * 0.48;
+        return {
+          dx: 0, dy: -Math.abs(Math.cos(ph)) * 4, torso: 0.06, head: -0.04,
+          uArmL: DOWN + s * 0.45, lArmL: DOWN + s * 0.45 - 0.25,
+          uArmR: DOWN - s * 0.45, lArmR: DOWN - s * 0.45 + 0.25,
+          uLegL: uL, lLegL: uL + 0.12 + Math.max(0, s) * 0.7,
+          uLegR: uR, lLegR: uR + 0.12 + Math.max(0, -s) * 0.7,
+        };
+      }),
+    },
+    run: {
+      label: 'Run cycle', cycle: true,
+      keywords: ['run', 'running', 'sprint', 'dash', 'jog', 'race'],
+      steps: 4,
+      keys: () => cycleSpecs(6, (ph) => {
+        const s = Math.sin(ph);
+        const uL = DOWN - s * 0.72;
+        const uR = DOWN + s * 0.72;
+        return {
+          dx: 0, dy: -Math.abs(Math.cos(ph)) * 9 - 5, torso: 0.24, head: -0.18,
+          uArmL: DOWN + s * 0.85 - 0.3, lArmL: DOWN + s * 0.85 - 1.2,
+          uArmR: DOWN - s * 0.85 - 0.3, lArmR: DOWN - s * 0.85 - 0.9,
+          uLegL: uL, lLegL: uL + 0.25 + Math.max(0, s) * 1.1,
+          uLegR: uR, lLegR: uR + 0.25 + Math.max(0, -s) * 1.1,
+        };
+      }),
+    },
+    jump: {
+      label: 'Jump',
+      keywords: ['jump', 'leap', 'hop', 'bounce'],
+      steps: 4,
+      keys: [
+        { dy: 0, uArmL: DOWN + 0.2, lArmL: DOWN + 0.3, uArmR: DOWN - 0.2, lArmR: DOWN - 0.3 },
+        { dy: 24, torso: 0.26, head: -0.2, uArmL: DOWN + 1.0, lArmL: DOWN + 0.7, uArmR: DOWN - 0.6, lArmR: DOWN - 0.2, uLegL: DOWN - 0.5, lLegL: DOWN + 0.45, uLegR: DOWN - 0.2, lLegR: DOWN + 0.65 },
+        { dy: -42, torso: 0.12, uArmL: -2.3, lArmL: -1.95, uArmR: -0.85, lArmR: -1.3, uLegL: DOWN - 0.32, lLegL: DOWN + 0.12, uLegR: DOWN + 0.2, lLegR: DOWN + 0.5 },
+        { dy: -112, torso: 0.06, uArmL: -2.2, lArmL: -1.8, uArmR: -0.95, lArmR: -1.35, uLegL: 1.05, lLegL: 2.2, uLegR: 1.65, lLegR: 2.5, hold: 1 },
+        { dy: -64, torso: 0.1, uArmL: -2.1, lArmL: -1.7, uArmR: -1.0, lArmR: -1.4, uLegL: DOWN - 0.38, lLegL: DOWN + 0.3, uLegR: DOWN + 0.3, lLegR: DOWN + 0.45 },
+        { dy: 22, torso: 0.28, uArmL: DOWN + 0.6, lArmL: DOWN + 0.3, uArmR: DOWN - 0.6, lArmR: DOWN - 0.3, uLegL: DOWN - 0.5, lLegL: DOWN + 0.45, uLegR: DOWN - 0.2, lLegR: DOWN + 0.65 },
+        { dy: 0, uArmL: DOWN + 0.2, lArmL: DOWN + 0.3, uArmR: DOWN - 0.2, lArmR: DOWN - 0.3 },
+      ],
+    },
+    wave: {
+      label: 'Wave hello', cycle: true,
+      keywords: ['wave', 'hello', 'hi', 'greet'],
+      steps: 4,
+      keys: () => cycleSpecs(6, (ph) => {
+        const w = Math.sin(ph);
+        return {
+          dy: 0, head: w * 0.08,
+          uArmL: DOWN + 0.2, lArmL: DOWN + 0.32,
+          uArmR: -0.95, lArmR: -1.57 + w * 0.6,
+          uLegL: DOWN + 0.12, lLegL: DOWN + 0.08,
+          uLegR: DOWN - 0.12, lLegR: DOWN - 0.05,
+        };
+      }),
+    },
+    punch: {
+      label: 'Punch combo',
+      keywords: ['punch', 'jab', 'box', 'boxing', 'hit'],
+      steps: 4,
+      keys: [
+        { dx: 0, torso: 0.12, uArmL: 0.7, lArmL: -0.3, uArmR: 0.6, lArmR: -0.4, uLegL: DOWN - 0.25, lLegL: DOWN + 0.15, uLegR: DOWN + 0.25, lLegR: DOWN + 0.1 },
+        { dx: 8, torso: 0.2, uArmL: -0.15, lArmL: 0.0, uArmR: 0.9, lArmR: -0.3, uLegL: DOWN - 0.3, lLegL: DOWN + 0.12, uLegR: DOWN + 0.3, lLegR: DOWN + 0.1 },
+        { dx: 18, torso: 0.25, uArmL: 0.4, lArmL: -0.2, uArmR: 1.0, lArmR: -0.2, uLegL: DOWN - 0.32, lLegL: DOWN + 0.15, uLegR: DOWN + 0.32, lLegR: DOWN + 0.1 },
+        { dx: 12, torso: 0.3, uArmL: 0.4, lArmL: -0.2, uArmR: 1.0, lArmR: -0.2, uLegL: DOWN - 0.3, lLegL: DOWN + 0.12, uLegR: DOWN + 0.3, lLegR: DOWN + 0.1 },
+        { dx: 26, torso: -0.1, uArmL: 0.3, lArmL: -0.4, uArmR: -0.1, lArmR: 0.0, uLegL: DOWN - 0.35, lLegL: DOWN + 0.12, uLegR: DOWN + 0.35, lLegR: DOWN + 0.12 },
+        { dx: 0, torso: 0.12, uArmL: 0.7, lArmL: -0.3, uArmR: 0.6, lArmR: -0.4, uLegL: DOWN - 0.25, lLegL: DOWN + 0.15, uLegR: DOWN + 0.25, lLegR: DOWN + 0.1 },
+      ],
+    },
+    kick: {
+      label: 'High kick',
+      keywords: ['kick', 'kicking', 'karate', 'martial'],
+      steps: 4,
+      keys: [
+        { dx: 0, dy: 0, torso: 0.1, uArmL: 0.7, lArmL: -0.2, uArmR: 0.5, lArmR: -0.4, uLegL: DOWN - 0.15, lLegL: DOWN, uLegR: DOWN + 0.2, lLegR: DOWN },
+        { dx: -10, dy: 4, torso: -0.15, uArmL: 0.4, lArmL: -0.5, uArmR: 0.2, lArmR: -0.6, uLegL: DOWN - 0.1, lLegL: DOWN, uLegR: 0.55, lLegR: 1.75 },
+        { dx: -14, dy: -4, torso: -0.32, uArmL: -0.6, lArmL: -1.4, uArmR: 1.2, lArmR: 1.5, uLegL: DOWN - 0.12, lLegL: DOWN, uLegR: 0.08, lLegR: 0.02 },
+        { dx: -14, dy: -4, torso: -0.32, uArmL: -0.6, lArmL: -1.4, uArmR: 1.2, lArmR: 1.5, uLegL: DOWN - 0.12, lLegL: DOWN, uLegR: 0.08, lLegR: 0.02, hold: 1 },
+        { dx: -6, dy: 2, torso: -0.05, uArmL: 0.5, lArmL: 0.1, uArmR: 0.5, lArmR: -0.3, uLegL: DOWN - 0.12, lLegL: DOWN, uLegR: 0.6, lLegR: 1.8 },
+        { dx: 0, dy: 0, torso: 0.1, uArmL: 0.7, lArmL: -0.2, uArmR: 0.5, lArmR: -0.4, uLegL: DOWN - 0.15, lLegL: DOWN, uLegR: DOWN + 0.2, lLegR: DOWN },
+      ],
+    },
+    fight: {
+      label: 'Fight sequence',
+      keywords: ['fight', 'fighting', 'combat', 'brawl', 'battle'],
+      steps: 3,
+      keys: [
+        { dx: -8, torso: 0.14, uArmL: 0.6, lArmL: -0.3, uArmR: 0.5, lArmR: -0.5, uLegL: DOWN - 0.25, lLegL: DOWN + 0.15, uLegR: DOWN + 0.25, lLegR: DOWN + 0.1 },
+        { dx: 18, torso: 0.24, uArmL: 0.0, lArmL: 0.0, uArmR: 0.8, lArmR: -0.4, uLegL: DOWN - 0.32, lLegL: DOWN + 0.12, uLegR: DOWN + 0.32, lLegR: DOWN + 0.1 },
+        { dx: 22, torso: 0.1, uArmL: 0.4, lArmL: -0.3, uArmR: 0.0, lArmR: 0.0, uLegL: DOWN - 0.3, lLegL: DOWN + 0.15, uLegR: DOWN + 0.3, lLegR: DOWN + 0.1 },
+        { dx: 8, dy: 4, torso: -0.2, uArmL: -0.5, lArmL: -1.3, uArmR: 1.1, lArmR: 1.4, uLegL: DOWN - 0.12, lLegL: DOWN, uLegR: 0.1, lLegR: 0.05 },
+        { dx: 14, dy: 0, torso: 0.18, uArmL: -0.7, lArmL: -1.1, uArmR: 0.7, lArmR: -0.3, uLegL: DOWN - 0.3, lLegL: DOWN + 0.15, uLegR: DOWN + 0.25, lLegR: DOWN + 0.1 },
+        { dx: -10, torso: 0.14, uArmL: 0.6, lArmL: -0.3, uArmR: 0.5, lArmR: -0.5, uLegL: DOWN - 0.25, lLegL: DOWN + 0.15, uLegR: DOWN + 0.25, lLegR: DOWN + 0.1 },
+      ],
+    },
+    dance: {
+      label: 'Dance groove', cycle: true,
+      keywords: ['dance', 'dancing', 'groove', 'party', 'disco'],
+      steps: 4,
+      keys: () => cycleSpecs(8, (ph) => {
+        const s = Math.sin(ph), c = Math.cos(ph);
+        const armUp = c > 0;
+        return {
+          dx: s * 18, dy: -Math.abs(s) * 12, torso: s * 0.24, head: -s * 0.15,
+          uArmL: armUp ? -2.4 + s * 0.4 : DOWN + 0.7 + s * 0.4,
+          lArmL: armUp ? -1.6 + s * 0.5 : 0.2 + s * 0.4,
+          uArmR: armUp ? -0.7 + s * 0.4 : DOWN - 0.7 + s * 0.4,
+          lArmR: armUp ? -1.5 + s * 0.5 : Math.PI - 0.2 + s * 0.4,
+          uLegL: DOWN - 0.2 - s * 0.2, lLegL: DOWN + 0.35,
+          uLegR: DOWN + 0.2 + s * 0.2, lLegR: DOWN - 0.35 + 0.6,
+        };
+      }),
+    },
+    celebrate: {
+      label: 'Celebrate',
+      keywords: ['celebrate', 'cheer', 'win', 'victory', 'yay', 'triumph', 'hooray'],
+      steps: 4,
+      keys: [
+        { dx: 0, dy: 0, uArmL: -2.4, lArmL: -1.6, uArmR: -0.75, lArmR: -1.5 },
+        { dx: -8, dy: -32, torso: -0.1, uArmL: -2.5, lArmL: -1.7, uArmR: -0.6, lArmR: -1.4, uLegL: DOWN - 0.4, lLegL: DOWN + 0.2, uLegR: DOWN + 0.2, lLegR: DOWN + 0.4 },
+        { dx: 0, dy: 8, torso: 0.1, uArmL: -1.9, lArmL: -1.4, uArmR: -1.2, lArmR: -1.7, uLegL: DOWN - 0.35, lLegL: DOWN + 0.3, uLegR: DOWN + 0.35, lLegR: DOWN + 0.3 },
+        { dx: 8, dy: -32, torso: 0.1, uArmL: -2.5, lArmL: -1.7, uArmR: -0.6, lArmR: -1.4, uLegL: DOWN - 0.4, lLegL: DOWN + 0.2, uLegR: DOWN + 0.2, lLegR: DOWN + 0.4 },
+        { dx: 0, dy: 4, uArmL: -2.4, lArmL: -1.6, uArmR: -0.75, lArmR: -1.5, hold: 3 },
+      ],
+    },
+    clap: {
+      label: 'Clap', cycle: true,
+      keywords: ['clap', 'applaud', 'applause'],
+      steps: 3,
+      keys: () => cycleSpecs(6, (ph) => {
+        const open = (Math.cos(ph) + 1) / 2; // 1 open, 0 closed
+        return {
+          dy: 0,
+          uArmL: 0.02 + open * 0.25, lArmL: 0.95 + open * 0.55,
+          uArmR: Math.PI - 0.02 - open * 0.25, lArmR: 2.2 - open * 0.55,
+          uLegL: DOWN + 0.1, lLegL: DOWN + 0.08,
+          uLegR: DOWN - 0.1, lLegR: DOWN - 0.05,
+        };
+      }),
+    },
+    sit: {
+      label: 'Sit down',
+      keywords: ['sit', 'sitting', 'sit down', 'rest'],
+      steps: 4,
+      keys: [
+        { dy: 0, uArmL: DOWN + 0.2, lArmL: DOWN + 0.3, uArmR: DOWN - 0.2, lArmR: DOWN - 0.3 },
+        { dy: 18, torso: 0.18, uLegL: 1.0, lLegL: 1.6, uLegR: 1.3, lLegR: 1.7, uArmL: 1.2, lArmL: 0.3, uArmR: 1.3, lArmR: 0.3 },
+        { dy: 50, torso: -0.04, head: 0.05, uLegL: 0.12, lLegL: 1.5, uLegR: 0.24, lLegR: 1.55, uArmL: 1.15, lArmL: 0.25, uArmR: 1.3, lArmR: 0.3 },
+        { dy: 50, torso: -0.02, head: 0.02, uLegL: 0.12, lLegL: 1.5, uLegR: 0.24, lLegR: 1.55, uArmL: 1.15, lArmL: 0.25, uArmR: 1.3, lArmR: 0.3, hold: 6 },
+      ],
+    },
+    bow: {
+      label: 'Bow',
+      keywords: ['bow', 'respect', 'thank'],
+      steps: 4,
+      keys: [
+        { dy: 0, torso: 0, head: 0 },
+        { dy: 6, torso: 0.95, head: 0.35, uArmL: DOWN + 0.1, lArmL: DOWN + 0.05, uArmR: DOWN - 0.1, lArmR: DOWN - 0.05, uLegL: DOWN + 0.08, lLegL: DOWN + 0.05, uLegR: DOWN - 0.08, lLegR: DOWN - 0.05, hold: 4 },
+        { dy: 6, torso: 0.95, head: 0.35, uArmL: DOWN + 0.1, lArmL: DOWN + 0.05, uArmR: DOWN - 0.1, lArmR: DOWN - 0.05, uLegL: DOWN + 0.08, lLegL: DOWN + 0.05, uLegR: DOWN - 0.08, lLegR: DOWN - 0.05 },
+        { dy: 0, torso: 0, head: 0 },
+      ],
+    },
+    fall: {
+      label: 'Fall down',
+      keywords: ['fall', 'faint', 'collapse', 'knocked', 'fall down', 'pass out'],
+      steps: 4,
+      keys: [
+        { dx: 0, dy: 0, torso: 0 },
+        { dx: -22, dy: 4, torso: -0.28, head: -0.2, uArmL: -0.4, lArmL: -1.0, uArmR: -2.6, lArmR: -2.2, uLegL: DOWN - 0.3, lLegL: DOWN, uLegR: DOWN + 0.3, lLegR: DOWN },
+        { dx: -60, dy: 40, torso: -1.15, head: -0.2, uArmL: -0.8, lArmL: -0.5, uArmR: -2.4, lArmR: -2.0, uLegL: 1.1, lLegL: 1.2, uLegR: 1.6, lLegR: 1.6 },
+        { dx: -92, dy: 78, torso: -1.45, head: 0, uArmL: 0.4, lArmL: 0.2, uArmR: -0.3, lArmR: -0.1, uLegL: 0.05, lLegL: 0.1, uLegR: 0.2, lLegR: 0.18, hold: 5 },
+      ],
+    },
+    point: {
+      label: 'Point',
+      keywords: ['point', 'pointing', 'look', 'there'],
+      steps: 4,
+      keys: [
+        { dy: 0, uArmR: DOWN - 0.2, lArmR: DOWN - 0.3 },
+        { dy: 0, head: -0.12, uArmL: DOWN + 0.25, lArmL: DOWN + 0.5, uArmR: -0.08, lArmR: -0.08, uLegL: DOWN + 0.18, lLegL: DOWN + 0.06, uLegR: DOWN - 0.16, lLegR: DOWN - 0.04, hold: 8 },
+        { dy: 0, uArmR: DOWN - 0.2, lArmR: DOWN - 0.3 },
+      ],
+    },
+    stretch: {
+      label: 'Stretch', cycle: true,
+      keywords: ['stretch', 'warm up', 'exercise', 'workout'],
+      steps: 4,
+      keys: () => cycleSpecs(6, (ph) => {
+        const s = Math.sin(ph);
+        return {
+          dy: -4, torso: s * 0.22, head: -s * 0.1,
+          uArmL: -2.35 + s * 0.15, lArmL: -1.85,
+          uArmR: -0.8 + s * 0.15, lArmR: -1.3,
+          uLegL: DOWN + 0.2, lLegL: DOWN + 0.05,
+          uLegR: DOWN - 0.2, lLegR: DOWN - 0.05,
+        };
+      }),
+    },
+  };
+
+  // Extra helper keyframes used by scenarios
+  const EXTRA_KEYS = {
+    idle: [{ dy: 0, uArmL: DOWN + 0.2, lArmL: DOWN + 0.3, uArmR: DOWN - 0.2, lArmR: DOWN - 0.3, hold: 5 }],
+    lookDown: [{ dy: 4, torso: 0.22, head: 0.42, uArmL: DOWN + 0.22, lArmL: DOWN + 0.3, uArmR: DOWN - 0.22, lArmR: DOWN - 0.3, uLegL: DOWN + 0.14, lLegL: DOWN + 0.06, uLegR: DOWN - 0.14, lLegR: DOWN - 0.04, hold: 8 }],
+    crouchBack: [{ dy: 26, dx: -8, torso: 0.28, head: -0.15, uArmL: DOWN + 1.1, lArmL: DOWN + 0.8, uArmR: DOWN - 0.7, lArmR: DOWN - 0.3, uLegL: DOWN - 0.5, lLegL: DOWN + 0.45, uLegR: DOWN - 0.2, lLegR: DOWN + 0.65, hold: 3 }],
+    guard: [{ dx: -4, dy: 6, torso: 0.16, uArmL: 0.75, lArmL: -0.35, uArmR: 0.65, lArmR: -0.45, uLegL: DOWN - 0.28, lLegL: DOWN + 0.15, uLegR: DOWN + 0.28, lLegR: DOWN + 0.1, hold: 4 }],
+    flinch: [
+      { dx: -8, torso: -0.2, head: -0.2, uArmL: -0.3, lArmL: -0.9, uArmR: -2.5, lArmR: -2.0, uLegL: DOWN - 0.3, lLegL: DOWN + 0.2, uLegR: DOWN + 0.3, lLegR: DOWN + 0.2 },
+      { dx: -34, dy: 10, torso: -0.4, head: -0.25, uArmL: 0.2, lArmL: -0.4, uArmR: -2.8, lArmR: -2.4, uLegL: DOWN - 0.4, lLegL: DOWN + 0.3, uLegR: DOWN + 0.35, lLegR: DOWN + 0.25 },
+      { dx: -26, dy: 6, torso: -0.2, head: -0.1, uArmL: 0.7, lArmL: -0.3, uArmR: 0.6, lArmR: -0.4, uLegL: DOWN - 0.25, lLegL: DOWN + 0.15, uLegR: DOWN + 0.25, lLegR: DOWN + 0.1 },
+      { dx: -20, dy: 6, torso: 0.14, uArmL: 0.7, lArmL: -0.3, uArmR: 0.6, lArmR: -0.4, uLegL: DOWN - 0.25, lLegL: DOWN + 0.15, uLegR: DOWN + 0.25, lLegR: DOWN + 0.1, hold: 4 },
+    ],
+    launchArc: [
+      { dy: 6, torso: 0.2, uArmL: DOWN + 0.8, lArmL: DOWN + 0.5, uArmR: DOWN - 0.4, lArmR: DOWN - 0.2, uLegL: DOWN - 0.45, lLegL: DOWN + 0.4, uLegR: DOWN - 0.15, lLegR: DOWN + 0.55 },
+      { dy: -55, torso: 0.14, uArmL: -2.2, lArmL: -1.85, uArmR: -0.9, lArmR: -1.3, uLegL: DOWN - 0.3, lLegL: DOWN + 0.2, uLegR: DOWN + 0.15, lLegL: DOWN + 0.4, lLegR: DOWN + 0.4 },
+      { dy: -122, torso: 0.05, uArmL: -2.1, lArmL: -1.75, uArmR: -1.0, lArmR: -1.4, uLegL: 1.1, lLegL: 2.2, uLegR: 1.6, lLegR: 2.4, hold: 1 },
+      { dy: -95, torso: 0.08, uArmL: -2.2, lArmL: -1.85, uArmR: -0.9, lArmR: -1.3, uLegL: DOWN - 0.35, lLegL: DOWN + 0.25, uLegR: DOWN + 0.3, lLegR: DOWN + 0.35 },
+      { dy: -25, torso: 0.16, uArmL: -2.0, lArmL: -1.6, uArmR: -1.1, lArmR: -1.5, uLegL: DOWN - 0.4, lLegL: DOWN + 0.35, uLegR: DOWN - 0.2, lLegR: DOWN + 0.4 },
+    ],
+    landRoll: [
+      { dy: 24, torso: 0.32, head: -0.2, uArmL: DOWN + 0.5, lArmL: DOWN + 0.1, uArmR: DOWN - 0.5, lArmR: DOWN - 0.1, uLegL: DOWN - 0.5, lLegL: DOWN + 0.45, uLegR: DOWN - 0.2, lLegR: DOWN + 0.65 },
+      { dy: 10, torso: 0.18, uArmL: DOWN + 0.3, lArmL: DOWN + 0.3, uArmR: DOWN - 0.3, lArmR: DOWN - 0.3, uLegL: DOWN - 0.2, lLegL: DOWN + 0.1, uLegR: DOWN + 0.2, lLegR: DOWN + 0.1 },
+      { dy: 0, torso: 0, uArmL: DOWN + 0.2, lArmL: DOWN + 0.3, uArmR: DOWN - 0.2, lArmR: DOWN - 0.3 },
+    ],
+  };
+
+  function moveKeys(move) {
+    if (Array.isArray(move)) return move;
+    if (EXTRA_KEYS[move]) return EXTRA_KEYS[move];
+    const def = AGENT_MOVES[move];
+    if (!def) return EXTRA_KEYS.idle;
+    return typeof def.keys === 'function' ? def.keys() : def.keys;
+  }
+
+  function sampleMove(move, stepsOverride, loopOverride) {
+    const keys = moveKeys(move).map(k => Object.assign({}, AGENT_BASE, k));
+    if (!keys.length) return [];
+    const def = AGENT_MOVES[move];
+    const steps = clamp(stepsOverride || (def && def.steps) || 4, 1, 20);
+    const list = keys.slice();
+    // Close loop seamlessly for cycle moves unless explicitly disabled
+    const isCycle = loopOverride != null ? loopOverride : !!(def && def.cycle);
+    if (isCycle) list.push(keys[0]);
+    const out = [];
+    for (let i = 0; i < list.length - 1; i++) {
+      const a = list[i], b = list[i + 1];
+      const extraHold = a.hold || 0;
+      for (let h = 0; h < extraHold; h++) out.push(Object.assign({}, a));
+      for (let s = 0; s < steps; s++) {
+        out.push(interpSpec(a, b, smooth(s / steps)));
+      }
+    }
+    out.push(Object.assign({}, list[list.length - 1]));
+    return out;
+  }
+
+  function runSegments(segments, opts = {}) {
+    const out = [];
+    let travelAcc = opts.startTravel || 0;
+    for (const seg of segments) {
+      const samples = sampleMove(seg.move, seg.steps, seg.loop);
+      const n = Math.max(1, samples.length - 1);
+      samples.forEach((s, i) => {
+        const t = i / n;
+        out.push(Object.assign({}, s, {
+          dx: travelAcc + (seg.travel || 0) * t + (s.dx || 0),
+          dy: (s.dy || 0) + (seg.dyOffset || 0),
+          label: seg.label || '',
+        }));
+      });
+      travelAcc += (seg.travel || 0);
+    }
+    return out;
+  }
+
+  function buildTrackJoints(samples, baseX, baseY) {
+    return samples.map(s => {
+      const x = clamp(baseX + (s.dx || 0), 92, W - 92);
+      const y = clamp(baseY + (s.dy || 0), 90, GROUND_Y - 12);
+      const joints = poseFromSpec(x, y, s);
+      // Keep feet from dipping below the ground line on grounded poses
+      const maxFootY = Math.max(joints.footL.y, joints.footR.y, joints.handL.y - 6, joints.handR.y - 6);
+      const allowBelow = (s.dy || 0) < -45; // mid-jump poses can be higher only
+      if (!allowBelow && maxFootY > GROUND_Y) {
+        const shift = maxFootY - GROUND_Y;
+        for (const n of Object.keys(joints)) joints[n].y -= shift;
+      }
+      return joints;
+    });
+  }
+
+  function makePlatform(cx, w, h, color, topY) {
+    const top = topY != null ? topY : GROUND_Y;
+    const p = makeProp('rect', cx, top + h / 2);
+    p.w = w; p.h = h;
+    p.fill = color || '#475569';
+    p.stroke = '#1e293b';
+    p.name = 'Platform';
+    return p;
+  }
+
+  function makeCaptionProp(text) {
+    const p = makeProp('text', W / 2, 42);
+    p.text = text || '';
+    p.name = 'Beat Caption';
+    p.fill = state.darkMode ? '#f8fafc' : '#111827';
+    p.stroke = 'transparent';
+    p.strokeWidth = 0;
+    p.w = 520;
+    p.h = 36;
+    return p;
+  }
+
+  const AGENT_SCENARIOS = [
+    {
+      id: 'cliff',
+      title: 'The Canyon Leap',
+      tags: ['cliff', 'canyon', 'gap', 'ledge', 'chasm', 'gorge'],
+      summary: 'A stick hero reaches the edge of a canyon, hesitates, sizes up the gap, backs up, sprints, and leaps across — landing clean and celebrating.',
+      setup: () => [
+        makePlatform(150, 300, 120, '#64748b'),
+        makePlatform(810, 300, 120, '#64748b'),
+      ],
+      build: () => {
+        const hero = runSegments([
+          { move: 'walk', travel: 80, label: '1. Approaching the canyon edge' },
+          { move: 'lookDown', label: '2. Peeking into the canyon...' },
+          { move: 'crouchBack', travel: -105, label: '3. Stepping back for a run-up' },
+          { move: 'run', travel: 105, loop: false, label: '4. Sprinting toward the edge!' },
+          { move: 'launchArc', travel: 445, label: '5. Big leap across the canyon!' },
+          { move: 'landRoll', label: '6. Sticking the landing' },
+          { move: 'celebrate', loop: false, label: '7. Made it!' },
+        ], { startTravel: 90 });
+        return { tracks: [hero], baseXs: [110], captions: true };
+      },
+    },
+    {
+      id: 'chase',
+      title: 'Rooftop Chase',
+      tags: ['chase', 'pursuit', 'escape', 'run away', 'runaway', 'running away'],
+      summary: 'One figure bolts across the stage with a chaser hot on their heels. The runner breaks into a sprint and vaults ahead while the pursuer closes the distance.',
+      summaryExtra: 'Tip: recolor the two figures with the Figure color picker to tell them apart.',
+      setup: () => [],
+      build: () => {
+        const runner = runSegments([
+          { move: 'lookDown', label: '1. Runner spots danger' },
+          { move: 'run', travel: 430, loop: false, steps: 4, label: '2. RUN!' },
+          { move: 'jump', travel: 150, label: '3. Vaulting an obstacle' },
+          { move: 'run', travel: 260, loop: false, label: '4. Sprinting to escape' },
+          { move: 'celebrate', loop: false, label: '5. Got away!' },
+        ], { startTravel: 0 });
+        const chaser = runSegments([
+          { move: 'point', label: '1. Pursuer spots them' },
+          { move: 'run', travel: 390, loop: false, steps: 4, label: '2. Chasing!' },
+          { move: 'jump', travel: 120, label: '3. Leaping after them' },
+          { move: 'run', travel: 240, loop: false, label: '4. Still on their tail' },
+          { move: 'flinch', label: '5. Too late...' },
+        ], { startTravel: 0 });
+        return { tracks: [runner, chaser], baseXs: [110, 45], captions: true };
+      },
+    },
+    {
+      id: 'duel',
+      title: 'Dojo Duel',
+      tags: ['duel', 'fight', 'fight scene', 'battle', 'combat', 'martial arts', 'karate fight', 'kung fu', 'two figures fight'],
+      summary: 'Two stick fighters square up. Fighter 1 opens with jabs, Fighter 2 counter-attacks, and a flying kick settles the round.',
+      setup: () => [],
+      build: () => {
+        const f1 = runSegments([
+          { move: 'guard', label: '1. Round 1 — face off' },
+          { move: 'punch', travel: 70, label: '2. Fighter 1 strikes first!' },
+          { move: 'kick', travel: 30, label: '3. High kick follow-up' },
+          { move: 'bow', label: '4. Respect to the rival' },
+        ]);
+        const f2 = runSegments([
+          { move: 'guard', label: '1. Round 1 — face off' },
+          { move: 'flinch', travel: -30, label: '2. Fighter 2 takes the hit!' },
+          { move: 'flinch', travel: -65, label: '3. Knocked back by the kick' },
+          { move: 'bow', travel: 0, label: '4. Respect to the rival' },
+        ]);
+        return { tracks: [f1, f2], baseXs: [310, 590], captions: true };
+      },
+    },
+    {
+      id: 'soccer',
+      title: 'Last-Second Goal',
+      tags: ['soccer', 'football', 'penalty', 'goal', 'kick the ball', 'ball', 'sports'],
+      summary: 'Our striker sizes up the ball, points at the top corner, takes a short run-up, and smashes it into the goal on the exact frame of the kick.',
+      setup: () => {
+        const ball = makeProp('ball', 405, GROUND_Y - 20);
+        ball.w = ball.h = 40;
+        ball.name = 'Soccer Ball';
+        ball.fill = '#f8fafc';
+        const post = makeProp('rect', 895, GROUND_Y - 85);
+        post.w = 14; post.h = 170; post.fill = '#f59e0b'; post.stroke = '#92400e'; post.name = 'Goal Post';
+        const bar = makeProp('rect', 840, GROUND_Y - 170);
+        bar.w = 110; bar.h = 12; bar.fill = '#f59e0b'; bar.stroke = '#92400e'; bar.name = 'Goal Crossbar';
+        return [ball, post, bar];
+      },
+      moveProps: (props, i) => {
+        const ball = props[0];
+        const kickIdx = this._kickIdx || 40;
+        const flightEnd = kickIdx + 22;
+        if (i <= kickIdx) {
+          ball.x = 405; ball.y = GROUND_Y - 20; ball.rotation = 0;
+        } else {
+          const t = Math.min(1, (i - kickIdx) / Math.max(1, flightEnd - kickIdx));
+          const ease = 1 - Math.pow(1 - t, 2);
+          ball.x = 405 + ease * 475;
+          ball.y = (GROUND_Y - 20) - Math.sin(Math.min(1, t * 1.15) * Math.PI) * 115;
+          ball.rotation = (ball.rotation || 0) + 22;
+        }
+        return props;
+      },
+      build: () => {
+        const seg = (move, travel, label, extra) => Object.assign({ move, travel, label }, extra || {});
+        const hero = runSegments([
+          seg('walk', 70, '1. Sizing up the penalty spot', { loop: false }),
+          seg('point', 0, '2. Picking the top corner'),
+          seg('crouchBack', -45, '3. Taking the run-up'),
+          seg('run', 55, '4. Charging the ball', { loop: false, steps: 3 }),
+          seg('kick', 10, '5. STRIKE! Goal!'),
+          seg('celebrate', 40, '6. GOAL CELEBRATION!', { loop: false }),
+        ], { startTravel: 0 });
+        const kickStartIdx = hero.findIndex(sm => sm.label === '5. STRIKE! Goal!');
+        this._kickIdx = (kickStartIdx >= 0 ? kickStartIdx : 40) + Math.floor(22 * 0.32);
+        return { tracks: [hero], baseXs: [285], captions: true };
+      },
+    },
+    {
+      id: 'rescue',
+      title: 'Rescue on the Ledge',
+      tags: ['rescue', 'save', 'hero', 'saves', 'superhero'],
+      summary: 'A friend is stranded high on a cliff ledge, waving for help. The hero rushes to the base, checks the climb, and waves reassurance while calling for a rescue.',
+      setup: () => [makePlatform(770, 220, 150, '#64748b', GROUND_Y - 150)],
+      build: () => {
+        const hero = runSegments([
+          { move: 'walk', travel: 110, label: '1. Hero hears a cry for help' },
+          { move: 'point', label: '2. Spots the stranded friend up high' },
+          { move: 'run', travel: 340, loop: false, label: '3. Racing to the base of the cliff' },
+          { move: 'lookDown', label: '4. Looking up, planning the climb' },
+          { move: 'jump', label: '5. Testing a leap toward the ledge' },
+          { move: 'wave', loop: false, label: '6. "Hang on! Help is coming!"' },
+        ], { startTravel: 60 });
+        const friend = runSegments([
+          { move: 'wave', label: '1. Waving for help!' },
+          { move: 'point', label: '2. Pointing down at the hero' },
+          { move: 'lookDown', label: '3. Watching the hero arrive' },
+          { move: 'clap', loop: false, label: '4. Hope returns!' },
+          { move: 'wave', label: '5. Waving back: thank you!' },
+        ]);
+        return { tracks: [hero, friend], baseXs: [100, 760], baseYs: [GROUND_Y - 96, GROUND_Y - 246], captions: true };
+      },
+    },
+    {
+      id: 'party',
+      title: 'Dance Party Finale',
+      tags: ['party', 'dance party', 'birthday', 'celebration', 'concert', 'festival'],
+      summary: 'Two characters start grooving in place, throw in a jump and a clap, and finish with a big victory pose.',
+      setup: () => [],
+      build: () => {
+        const mk = () => runSegments([
+          { move: 'walk', travel: 20, loop: false, steps: 2, label: '1. Warming up on the floor' },
+          { move: 'dance', loop: false, label: '2. Groove time!' },
+          { move: 'clap', loop: false, label: '3. Clap along!' },
+          { move: 'jump', label: '4. Jump in the air' },
+          { move: 'celebrate', loop: false, label: '5. Finale pose!' },
+        ]);
+        return { tracks: [mk(), mk()], baseXs: [290, 630], captions: true };
+      },
+    },
+    {
+      id: 'sneak',
+      title: 'Midnight Heist',
+      tags: ['sneak', 'sneaking', 'spy', 'stealth', 'heist', 'thief', 'sneaky'],
+      summary: 'A sneaky stick figure tiptoes in, freezes and looks around, tiptoes past, and makes a quiet dash for it.',
+      summaryExtra: 'Draw tip: open Draw → Square to sketch a laser beam or treasure chest for them to sneak past!',
+      build: () => {
+        const walkKeys = AGENT_MOVES.walk.keys().map((k, i) => Object.assign({}, k, { torso: 0.35, head: 0.2, dy: 10, hold: i % 2 === 0 ? 2 : 0 }));
+        const hero = runSegments([
+          { move: walkKeys, travel: 180, label: '1. Tiptoeing in...' },
+          { move: 'lookDown', label: '2. Freeze! Is anyone watching?' },
+          { move: walkKeys, travel: 220, label: '3. Sneaking past the loot' },
+          { move: 'run', travel: 230, loop: false, label: '4. Grab and dash!' },
+          { move: 'celebrate', loop: false, label: '5. Clean getaway' },
+        ], { startTravel: 40 });
+        return { tracks: [hero], baseXs: [100], captions: true };
+      },
+      props: () => {
+        const chest = makeProp('rect', 620, GROUND_Y - 32);
+        chest.w = 64; chest.h = 48; chest.fill = '#f59e0b'; chest.name = 'Treasure Chest';
+        return [chest];
+      },
+    },
+    {
+      id: 'training',
+      title: 'Morning Training Montage',
+      tags: ['training', 'workout', 'exercise', 'warmup', 'warm up', 'gym', 'montage', 'fitness'],
+      summary: 'Warm-up stretches flow into jumping jacks-style jumps, high kicks, a sprint, and a bow to finish practice.',
+      setup: () => [],
+      build: () => {
+        const hero = runSegments([
+          { move: 'stretch', loop: false, label: '1. Stretch it out' },
+          { move: 'jump', label: '2. Jump warm-ups' },
+          { move: 'kick', label: '3. Kick practice' },
+          { move: 'punch', label: '4. Jab, cross!' },
+          { move: 'run', travel: 220, loop: false, label: '5. Wind sprint' },
+          { move: 'bow', label: '6. Practice complete — bow' },
+        ], { startTravel: 0 });
+        return { tracks: [hero], baseXs: [280], captions: true };
+      },
+    },
+  ];
+
+
+  const AGENT_USED_SCENARIOS = [];
+
+  function ensureFigureCount(count, colors) {
+    const palette = ['#1f2937', '#dc2626', '#2563eb', '#16a34a'];
+    while (state.figures.length < count) {
+      const idx = state.figures.length;
+      const fig = makeFigure(`Figure ${idx + 1}`, clamp(120 + idx * 360, 120, W - 120), GROUND_Y, (colors && colors[idx]) || randomColor());
+      for (const frame of state.frames) {
+        frame.figures = frame.figures || [];
+        frame.figures.push(clone(fig));
+      }
+      state.figures.push(clone(fig));
+    }
+  }
+
+  function applyAgentBuild({ tracks, baseXs, baseYs: optsBaseYs, propsTemplates, movePropsFn, captions, title }, append) {
+    if (state.playing) stopPlayback();
+    commitFrame();
+    const oldFrames = append ? clone(state.frames) : null;
+    const oldProps = clone(state.props || []);
+
+    const figCount = tracks.length;
+    ensureFigureCount(figCount);
+    const allFigures = state.figures.map(f => clone(f));
+
+    // Align all tracks to the longest so beats stay together, holding last pose
+    const total = Math.max(...tracks.map(t => t.length), 1);
+    const baseY = GROUND_Y - 96;
+
+    const jointTracks = tracks.map((samples, fi) => {
+      const list = buildTrackJoints(samples, baseXs[fi] ?? W / 2, (optsBaseYs && optsBaseYs[fi] != null) ? optsBaseYs[fi] : baseY);
+      const padded = [];
+      for (let i = 0; i < total; i++) padded.push(list[Math.min(i, list.length - 1)]);
+      return padded;
+    });
+
+    const basePropList = (append ? oldProps : (propsTemplates || []).map(p => clone(p)));
+    const frames = [];
+    for (let i = 0; i < total; i++) {
+      const figs = allFigures.map((f, fi) => {
+        const c = clone(f);
+        if (jointTracks[fi]) {
+          c.joints = clone(jointTracks[fi][i]);
+        } else {
+          c.joints = clone(f.joints);
+        }
+        return c;
+      });
+      // Background/other figures stand at default ground pose on first frame of their template
+      let props = basePropList.map(p => clone(p));
+      if (movePropsFn) {
+        const sample = tracks[0][Math.min(i, tracks[0].length - 1)];
+        props = movePropsFn(props, i, total, sample) || props;
+      }
+      if (captions) {
+        const sample = tracks[0][Math.min(i, tracks[0].length - 1)];
+        const cap = makeCaptionProp(sample.label || title || '');
+        if (append) {
+          // Keep captions separate so appended caption text updates cleanly
+        }
+        props.push(cap);
+      }
+      frames.push({ figures: figs, props });
+    }
+
+    if (append && oldFrames) {
+      // Preserve original figures on original frames, new figures on new frames
+      const paddedOld = oldFrames.map(fr => {
+        const copy = clone(fr);
+        const map = new Map(copy.figures.map(f => [f.id, f]));
+        copy.figures = allFigures.map(f => map.get(f.id) ? clone(map.get(f.id)) : clone(f));
+        return copy;
+      });
+      state.frames = paddedOld.concat(frames);
+      loadFrame(oldFrames.length);
+    } else {
+      state.frames = frames;
+      loadFrame(0);
+    }
+    captureHistory('ai-agent');
+    syncUI();
+    draw();
+    setStatus(`AI Agent built ${total} frames — ${title}`);
+    return total;
+  }
+
+  function buildSingleMoves(moveList, append) {
+    if (state.playing) stopPlayback();
+    const fig = selectedFigure();
+    if (!fig) { toast('Select a figure first'); return 0; }
+
+    const isChain = moveList.length > 1;
+    const segments = moveList.map(m => {
+      const def = AGENT_MOVES[m] || { label: m };
+      // Give walk/run gentle travel when chaining so the character moves across the stage
+      let travel = 0;
+      if (isChain && (m === 'walk')) travel = 110;
+      if (isChain && (m === 'run')) travel = 170;
+      return { move: m, travel, label: `${def.label || m}` };
+    });
+    const samples = runSegments(segments);
+    const startX = clamp(fig.joints.hip.x, 120, W - 220);
+    const jointsList = buildTrackJoints(samples, startX, GROUND_Y - 96);
+
+    // Optional opposing figure flinches for punch/kick/fight chains if one exists
+    const hasOpponent = state.figures.length > 1 && moveList.some(m => m === 'punch' || m === 'kick' || m === 'fight');
+    let oppJoints = null;
+    if (hasOpponent) {
+      const oppSegs = moveList.map(() => ({ move: 'flinch', steps: 4 }));
+      const oppSamples = runSegments(oppSegs);
+      const oppFig = state.figures.find(f => f.id !== fig.id) || state.figures[1];
+      const ox = clamp(oppFig.joints.hip.x, 220, W - 120);
+      // Loop or trim opponent flinches to match timeline length
+      const raw = buildTrackJoints(oppSamples, ox, GROUND_Y - 96);
+      oppJoints = jointsList.map((_, i) => clone(raw[i % raw.length]));
+    }
+
+    const figuresTemplate = state.figures.map(f => clone(f));
+    const propsTemplate = clone(state.props || []);
+    const newFrames = jointsList.map((joints, i) => ({
+      figures: figuresTemplate.map(f => {
+        const c = clone(f);
+        if (c.id === fig.id) c.joints = clone(joints);
+        else if (hasOpponent && oppJoints && state.figures.findIndex(x => x.id === f.id) > 0 && oppJoints[i]) {
+          c.joints = clone(oppJoints[i]);
+        }
+        return c;
+      }),
+      props: clone(propsTemplate),
+    }));
+
+    if (append && state.frames.length) {
+      commitFrame();
+      state.frames = state.frames.concat(newFrames);
+      loadFrame(state.frames.length - newFrames.length);
+    } else {
+      state.frames = newFrames;
+      state.currentFrame = 0;
+      loadFrame(0);
+    }
+    captureHistory('ai-agent');
+    syncUI();
+    draw();
+    setStatus(`AI Agent animated ${newFrames.length} frames`);
+    return newFrames.length;
+  }
+
+  function buildScenarioById(id, append) {
+    const sc = AGENT_SCENARIOS.find(s => s.id === id) || AGENT_SCENARIOS[Math.floor(Math.random() * AGENT_SCENARIOS.length)];
+    if (state.playing) stopPlayback();
+    const built = sc.build();
+    const makeProps = sc.props || sc.setup || (() => []);
+
+    applyAgentBuild({
+      tracks: built.tracks,
+      baseXs: built.baseXs,
+      baseYs: built.baseYs,
+      propsTemplates: makeProps(),
+      movePropsFn: sc.moveProps,
+      captions: built.captions !== false,
+      title: sc.title,
+    }, append);
+
+    AGENT_USED_SCENARIOS.push(sc.id);
+    if (AGENT_USED_SCENARIOS.length > 4) AGENT_USED_SCENARIOS.shift();
+
+    const beatsText = (sc.summary || '') + '\n' + (sc.summaryExtra ? sc.summaryExtra + '\n' : '');
+    return { scenario: sc, text: beatsText };
+  }
+
+  function randomScenarioId(preferTags) {
+    let pool = AGENT_SCENARIOS.filter(s => !AGENT_USED_SCENARIOS.includes(s.id));
+    if (!pool.length) pool = AGENT_SCENARIOS.slice();
+    if (preferTags && preferTags.length) {
+      const tagged = pool.filter(s => preferTags.some(t => s.tags.includes(t)));
+      if (tagged.length) pool = tagged;
+    }
+    return pool[Math.floor(Math.random() * pool.length)].id;
+  }
+
+  function agentFindMoves(text) {
+    const lower = text.toLowerCase();
+    const hits = [];
+    for (const [key, def] of Object.entries(AGENT_MOVES)) {
+      let best = -1;
+      for (const kw of def.keywords) {
+        const idx = lower.indexOf(kw);
+        if (idx !== -1 && (best === -1 || idx < best)) best = idx;
+      }
+      if (best !== -1) hits.push({ key, pos: best, order: Object.keys(AGENT_MOVES).indexOf(key) });
+    }
+    // Scenario tags first priority for scenario phrases, unless multiple distinct moves requested
+    hits.sort((a, b) => a.pos - b.pos || a.order - b.order);
+    const out = [];
+    for (const h of hits) {
+      if (out[out.length - 1] !== h.key) out.push(h.key);
+    }
+    return out;
+  }
+
+  function agentFindScenario(text) {
+    const lower = text.toLowerCase();
+    // Match by specific tags (longer phrases first)
+    const entries = [];
+    for (const sc of AGENT_SCENARIOS) {
+      for (const tag of sc.tags) {
+        if (lower.includes(tag)) entries.push({ id: sc.id, len: tag.length });
+      }
+    }
+    if (!entries.length) return null;
+    entries.sort((a, b) => b.len - a.len);
+    // "fight" is both a move and scenario: only treat as scenario when user wants two fighters / scene
+    const top = entries[0];
+    if (top.id === 'duel' && !/\btwo\b|duel|battle scene|fight scene|fight between|versus|\bvs\b|dojo/.test(lower) && entries.length === 1) {
+      return null;
+    }
+    return top.id;
+  }
+
+  function agentNextTips() {
+    const tips = [];
+    const frameCount = state.frames.length;
+    const figCount = state.figures.length;
+    const propCount = (state.props || []).length;
+    if (frameCount < 12) tips.push(`Your timeline has ${frameCount} frame(s). Try: "walk then jump then wave" to build a full 60+ frame sequence in one click.`);
+    else tips.push(`You have ${frameCount} frames. Use In-between (T) on fast actions or Hold (H) on dramatic poses so each beat reads clearly.`);
+    if (figCount < 2) tips.push('Try a two-character scene: type "fight scene" for a Dojo Duel or "chase scene" for a pursuit with two figures.');
+    else tips.push(`You have ${figCount} figures on stage. Say "duel" or "chase" to give both characters choreography.`);
+    if (propCount < 2) tips.push('Add story props without drawing from scratch: try "soccer" (ball + goal) or "canyon" (cliff platforms) or "heist" (treasure chest).');
+    tips.push('Turn on Onion skin and press Space to preview. When a moment feels too fast, place the playhead on that frame and use Hold.');
+    return tips.slice(0, 4);
+  }
+
+  function appendAgentLog(role, text, buttons) {
+    const log = document.getElementById('agent-log');
+    if (!log) return;
+    const el = document.createElement('div');
+    el.className = 'agent-msg ' + (role === 'user' ? 'user' : 'ai');
+    el.textContent = text;
+    if (buttons && buttons.length) {
+      const row = document.createElement('div');
+      row.className = 'agent-msg-actions';
+      buttons.forEach(b => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'agent-act-btn';
+        btn.textContent = b.label;
+        btn.addEventListener('click', () => {
+          if (b.prompt) runAgentPrompt(b.prompt);
+          else if (b.run) b.run();
+        });
+        row.appendChild(btn);
+      });
+      el.appendChild(row);
+    }
+    log.appendChild(el);
+    while (log.children.length > 30) log.firstChild.remove();
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function openAgentPanel() {
+    const panel = document.getElementById('agent-panel');
+    if (!panel) return;
+    exitDrawMode();
+    panel.classList.remove('hidden');
+    document.getElementById('btn-agent')?.classList.add('active-toggle');
+    if (!document.getElementById('agent-log')?.children.length) {
+      appendAgentLog('ai', `Hi! I'm your FlipJoint Agent. I can build animations from prompts and invent story scenarios — no setup needed.\n\nTry clicking a chip above, or type things like:\n• "walk then jump then celebrate"\n• "give me a scenario"\n• "fight scene" or "chase scene"\n• "soccer goal" or "canyon jump"\n• "suggest what to animate next"`);
+    }
+    setTimeout(() => document.getElementById('agent-input')?.focus(), 30);
+  }
+
+  function closeAgentPanel() {
+    document.getElementById('agent-panel')?.classList.add('hidden');
+    document.getElementById('btn-agent')?.classList.remove('active-toggle');
+  }
+
+  function toggleAgentPanel() {
+    const panel = document.getElementById('agent-panel');
+    if (!panel) return;
+    if (panel.classList.contains('hidden')) openAgentPanel();
+    else closeAgentPanel();
+  }
+
+  function runAgentPrompt(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) return;
+    appendAgentLog('user', text);
+
+    const lower = text.toLowerCase();
+    const append = /\b(append|add to (the )?timeline|continue|keep existing)\b/.test(lower);
+    const cleanLower = lower.replace(/\b(append|add to timeline|continue)\b/g, '').trim();
+
+    // Help
+    if (/^(help|what can you do|commands|how do you work)/.test(cleanLower)) {
+      appendAgentLog('ai', 'Here is what I can do:\n\n🎬 Scenarios (story + animated timeline):\ncanyon/cliff leap, chase scene, fight duel, soccer goal, rescue, dance party, sneak/heist, training montage.\n\n🏃 Moves (type one or chain them with "then"):\nwalk, run, jump, wave, punch, kick, fight, dance, celebrate, clap, sit, bow, fall, point, stretch.\n\n💡 Other commands:\n• "give me a scenario" — random story + animation\n• "scenario about a robot" — themed if I know it, otherwise surprise\n• "suggest" — next-step tips for your current animation\n• Add "append" to attach to your current frames instead of replacing.', [
+        { label: '🎬 Surprise me', prompt: 'give me a scenario' },
+        { label: '💡 Suggest next step', prompt: 'suggest what to do next' },
+      ]);
+      return;
+    }
+
+    // Suggestions / ideas (pure advice)
+    if (/\b(suggest|suggestion|next step|next steps|what should i do|tips|advice)\b/.test(cleanLower) && !/\b(build|make|animate|create)\b/.test(cleanLower)) {
+      appendAgentLog('ai', 'Here is what I\'d do next:\n\n• ' + agentNextTips().join('\n\n• '), [
+        { label: '🎬 Give me a scenario', prompt: 'give me a scenario' },
+        { label: '🥊 Try a fight scene', prompt: 'fight scene' },
+      ]);
+      return;
+    }
+
+    // Scenario keywords (themed or generic scenario/story request)
+    const wantsScenario = /\b(scenario|story|scene|plot|storyline|idea for|give me a story|short film)\b/.test(cleanLower);
+    const themeScenarioId = agentFindScenario(cleanLower);
+
+    // Find explicit move sequence (supports "walk then jump and wave")
+    const moves = agentFindMoves(cleanLower);
+
+    if (themeScenarioId && (!moves.length || wantsScenario || /scene|duel|soccer|heist|chase|canyon|cliff|party|training/.test(cleanLower))) {
+      const res = buildScenarioById(themeScenarioId, append);
+      appendAgentLog('ai', `🎬 ${res.scenario.title}\n\n${res.text}\n\nBuilt the starter timeline for you (${state.frames.length} frames). Press Space to play, drag blue dots to refine poses, or Ctrl/Cmd+Z to undo.`, [
+        { label: '▶ Play preview', run: () => { if (!state.playing) startPlayback(); } },
+        { label: '🎲 Another scenario', prompt: 'give me a different scenario' },
+      ]);
+      return;
+    }
+
+    if (wantsScenario || !moves.length) {
+      // Check if specific theme words match a scenario even when phrased as a scenario
+      const scId = themeScenarioId || randomScenarioId([]);
+      const res = buildScenarioById(scId, append);
+      appendAgentLog('ai', `🎬 Scenario idea: ${res.scenario.title}\n\n${res.text}\n\nI already built the key poses on your timeline (${state.frames.length} frames, press Space to play). Want a different vibe? Type "chase", "cliff jump", "soccer", "heist", "dance party", or "training".`, [
+        { label: '🏃 Chase scene', prompt: 'chase scene' },
+        { label: '🧗 Cliff jump', prompt: 'canyon leap scenario' },
+        { label: '⚽ Soccer goal', prompt: 'soccer goal scenario' },
+        { label: '💡 Tips for this animation', prompt: 'suggest next steps' },
+      ]);
+      return;
+    }
+
+    const count = buildSingleMoves(moves, append);
+    if (!count) return;
+    const names = moves.map(m => AGENT_MOVES[m].label).join(' → ');
+    appendAgentLog('ai', `Animated "${names}" — ${count} frames ${append ? 'appended to your timeline' : 'on the stage'}.\n\nPress Space to play! Tip: select a frame and use In-between (T) to smooth any fast jump between poses.`, [
+      { label: '▶ Play', run: () => { if (!state.playing) startPlayback(); } },
+      { label: '➕ Add a scenario next', prompt: 'suggest what to do next' },
+    ]);
+  }
+
+
   // --- Event wiring ---
   function bind() {
     // Project
@@ -3029,6 +3947,26 @@
 
     // Draw palette
     document.getElementById('btn-draw-menu').addEventListener('click', toggleDrawPalette);
+    document.getElementById('btn-agent').addEventListener('click', toggleAgentPanel);
+    document.getElementById('btn-agent-close').addEventListener('click', closeAgentPanel);
+    document.getElementById('btn-agent-send').addEventListener('click', () => {
+      const input = document.getElementById('agent-input');
+      if (!input) return;
+      runAgentPrompt(input.value);
+      input.value = '';
+    });
+    document.getElementById('agent-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById('btn-agent-send').click();
+      }
+    });
+    document.querySelectorAll('.agent-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const kind = chip.dataset.agent;
+        runAgentPrompt(kind === 'scenario' ? 'give me a scenario' : kind);
+      });
+    });
     document.getElementById('btn-draw-none').addEventListener('click', exitDrawMode);
     document.querySelectorAll('.draw-opt').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -3174,6 +4112,7 @@
       else if (e.key === 'v' || e.key === 'V') { pastePose(); }
       else if (e.key === 'f' || e.key === 'F') { flipPose(); }
       else if (e.key === 'e' || e.key === 'E') { toggleDrawPalette(); }
+      else if (e.key === 'a' || e.key === 'A') { toggleAgentPanel(); }
       else if (e.key === '[') { const p = selectedProp(); if (p) { document.getElementById('btn-prop-smaller').click(); } }
       else if (e.key === ']') { const p = selectedProp(); if (p) { document.getElementById('btn-prop-bigger').click(); } }
       else if (e.key === '+' || e.key === '=') { scaleSelected(1.1); }

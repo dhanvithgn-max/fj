@@ -459,3 +459,42 @@ canvas#stage {
 .draw-colors input[type="range"] { flex: 1; min-width: 40px; }
 .draw-hint { display: none; }
 .tool-btn.active-toggle { border-color: var(--blue); background: #2c3e70; color: #fff; }
+
+/* AI Agent panel */
+.agent-panel {
+  margin-bottom: 12px; padding: 10px;
+  background: var(--card); border: 1px solid var(--orange); border-radius: 10px;
+}
+.agent-panel .draw-palette-head { color: var(--orange); }
+.agent-intro { font-size: 11px; line-height: 1.45; color: var(--muted); margin: 0 0 8px; }
+.agent-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.agent-chip {
+  appearance: none; cursor: pointer; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--panel); color: var(--text);
+  padding: 4px 8px; font-size: 10px; font-weight: 700;
+}
+.agent-chip:hover { border-color: var(--orange); color: var(--orange); }
+.agent-input {
+  width: 100%; box-sizing: border-box; resize: vertical;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 7px 8px; font-size: 11px; font-family: inherit; line-height: 1.4;
+  margin-bottom: 6px;
+}
+.agent-input:focus { outline: none; border-color: var(--orange); }
+.agent-send { width: 100%; margin-bottom: 8px; }
+.agent-log { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.agent-msg {
+  font-size: 11px; line-height: 1.45; padding: 7px 8px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--border); color: var(--text);
+  white-space: pre-wrap; word-break: break-word;
+}
+.agent-msg.user { border-color: var(--blue); }
+.agent-msg.ai { border-color: rgba(255, 140, 0, 0.35); }
+.agent-msg-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.agent-act-btn {
+  appearance: none; cursor: pointer; border-radius: 6px;
+  border: 1px solid var(--orange); background: transparent; color: var(--orange);
+  padding: 4px 7px; font-size: 10px; font-weight: 700;
+}
+.agent-act-btn:hover { background: var(--orange); color: #111827; }
